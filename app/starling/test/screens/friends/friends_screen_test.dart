@@ -8,7 +8,7 @@ import 'package:starling/providers/service_providers.dart';
 import 'package:starling/screens/friends/friends_screen.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/sync/peer_reachability_monitor.dart';
 import 'package:starling/sync/peer_reachability_provider.dart';
@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../helpers/fake_peer_reachability_monitor.dart';
+import '../../helpers/test_overrides.dart';
 
 Widget _harness(ProviderContainer container) {
   final router = GoRouter(
@@ -54,7 +55,7 @@ Future<ProviderContainer> _container({
   await SodiumCryptoService.init();
   final container = ProviderContainer(
     overrides: [
-      storageServiceProvider.overrideWithValue(storage),
+      ...testOverrides(storage: storage),
       httpServerControllerProvider.overrideWith(() => _StubServerController()),
       if (reachability != null)
         peerReachabilityMonitorProvider.overrideWithValue(reachability),
@@ -211,10 +212,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Honest queue copy (never "no endpoints") + the request age.
-    expect(
-      find.textContaining('Queued — they look offline'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Queued — they look offline'), findsOneWidget);
     expect(find.textContaining('· 2h'), findsOneWidget);
 
     // Cancel: confirm dialog → row deleted.

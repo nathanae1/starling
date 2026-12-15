@@ -3,14 +3,15 @@ import 'dart:typed_data';
 import 'package:starling/models/models.dart';
 import 'package:starling/providers/service_providers.dart';
 import 'package:starling/screens/feed/post_detail_screen.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_clock.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/theme/starling_theme.dart';
 import 'package:starling/widgets/bookmark_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../helpers/test_overrides.dart';
 
 Event _post(String id, {int createdAt = 1000}) => Event(
   version: '2026-03-24',
@@ -44,7 +45,7 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        storageServiceProvider.overrideWithValue(storage),
+        ...testOverrides(storage: storage),
         clockProvider.overrideWithValue(clock),
       ],
     );
@@ -69,7 +70,7 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        storageServiceProvider.overrideWithValue(storage),
+        ...testOverrides(storage: storage),
         clockProvider.overrideWithValue(clock),
       ],
     );

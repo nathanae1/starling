@@ -107,6 +107,7 @@ pub fn owner_router(ctx: OwnerCtx) -> Router {
         .route("/status", get(routes::status::handler))
         .route("/manifest", get(routes::manifest::handler))
         .route("/events", get(routes::events::get_handler))
+        .route("/events/fetch", post(routes::events::fetch_handler))
         .route("/media/:hash", get(routes::media::get_handler))
         .layer(axum::middleware::from_fn_with_state(
             RateLimiter::per_minute(READ_RATE_PER_MIN, READ_BURST),

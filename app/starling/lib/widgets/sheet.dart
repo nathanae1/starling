@@ -59,8 +59,18 @@ class StarlingSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final starling = StarlingTheme.of(context);
     final media = MediaQuery.of(context);
-    return Padding(
-      padding: EdgeInsets.only(top: media.padding.top),
+    // showModalBottomSheet does NOT lift its content above the keyboard —
+    // without the bottom inset, a sheet with an autofocused TextField (the
+    // paste-invite sheet) opens fully hidden behind the keyboard. The inset
+    // also tightens the incoming height constraint, so maxHeightFactor is
+    // effectively measured against the space the keyboard leaves.
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.easeOut,
+      padding: EdgeInsets.only(
+        top: media.padding.top,
+        bottom: media.viewInsets.bottom,
+      ),
       child: Container(
         constraints: BoxConstraints(
           maxHeight: media.size.height * maxHeightFactor,

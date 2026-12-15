@@ -7,8 +7,8 @@ import 'package:starling/models/models.dart';
 import 'package:starling/models/protocol_version.dart';
 import 'package:starling/services/clock.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/relay_push_coordinator.dart';
 import 'package:starling/services/relay_push_service.dart';
 import 'package:starling/services/types.dart';
@@ -189,7 +189,9 @@ void main() {
         createdAt: createdAt,
         epoch: 0,
         msgSeq: 0,
-        nonce: Uint8List(24),
+        // Non-zero: an all-zero nonce is the pre-STR-02 mock signature,
+        // which the coordinator refuses to mirror.
+        nonce: Uint8List.fromList(List.filled(24, 0x01)),
         payload: Uint8List.fromList(List.filled(payloadLen, 0x42)),
       ).toBytes();
 
@@ -690,17 +692,19 @@ void main() {
     expect((await storage.getPairedRelay())!.backfillComplete, isTrue);
   });
 
-  test('overlapping reconciles are skipped by the in-flight guard (A4)',
-      () async {
-    await saveOwnEvent('e1', 100);
-    final coord = coordinator();
+  test(
+    'overlapping reconciles are skipped by the in-flight guard (A4)',
+    () async {
+      await saveOwnEvent('e1', 100);
+      final coord = coordinator();
 
-    await Future.wait([coord.reconcile(), coord.reconcile()]);
+      await Future.wait([coord.reconcile(), coord.reconcile()]);
 
-    // Only one pass ran: one manifest walk, one push of the missing event.
-    expect(manifestRequests, hasLength(1));
-    expect(push.pushedBatches, hasLength(1));
-  });
+      // Only one pass ran: one manifest walk, one push of the missing event.
+      expect(manifestRequests, hasLength(1));
+      expect(push.pushedBatches, hasLength(1));
+    },
+  );
 
   test('a converged pass short-circuits the next reconcile until local '
       'state changes (A4)', () async {
@@ -808,5 +812,55 @@ void main() {
     relay = (await storage.getPairedRelay())!;
     expect(relay.lastError, isNull);
     expect(relay.lastPushAt, 5060);
+  });
+
+  group('pre-STR-02 mock plaintext', () {
+    Future<void> saveMockShaped(String id, int createdAt) =>
+        storage.saveOwnEventWithEncrypted(
+          event(id, createdAt),
+          EncryptedEvent(
+            pubkey: ownPubkey,
+            createdAt: createdAt,
+            epoch: 0,
+            msgSeq: 0,
+            nonce: Uint8List(24),
+            payload: Uint8List.fromList([1, 2, 3]),
+          ).toBytes(),
+        );
+
+    test('reconcile never mirrors mock-encrypted rows', () async {
+      await saveOwnEvent('real', 100);
+      await saveMockShaped('plain', 200);
+
+      await coordinator().reconcile();
+
+      final pushed = push.pushedBatches.expand((b) => b.map((i) => i.id));
+      expect(pushed, ['real']);
+    });
+
+    test('withdrawEvents deletes ids the phone does not hold', () async {
+      final ok = await coordinator().withdrawEvents(['gone1', 'gone2']);
+
+      expect(ok, isTrue);
+      expect(push.deletedEventBatches, [
+        ['gone1', 'gone2'],
+      ]);
+    });
+
+    test('withdrawEvents reports an unconfirmed delete', () async {
+      push.deleteEventsError = RelayPushException('boom');
+
+      expect(await coordinator().withdrawEvents(['x']), isFalse);
+    });
+
+    test(
+      'withdrawEvents is trivially confirmed with no relay paired',
+      () async {
+        await storage.clearPairedRelay();
+
+        expect(await coordinator().withdrawEvents(['x']), isTrue);
+        expect(push.deletedEventBatches, isEmpty);
+      },
+    );
   });
 }

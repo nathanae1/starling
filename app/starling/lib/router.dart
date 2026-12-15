@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'providers/identity_provider.dart';
+import 'providers/identity_graph_provider.dart';
 import 'screens/compose/compose_screen.dart';
 import 'screens/compose/preview_screen.dart';
 import 'screens/feed/feed_screen.dart';
@@ -41,11 +41,15 @@ GoRouter buildRouter(Ref ref) {
     initialLocation: '/feed',
     refreshListenable: _IdentityRefresh(ref),
     redirect: (context, state) {
-      final identity = ref.read(identityControllerProvider);
-      final hasIdentity = identity.value != null;
+      // "Onboarded" means the identity graph is built, not just that the
+      // identity row exists — every screen past onboarding reads
+      // identity-bound providers. A row whose keychain secret is gone
+      // yields no graph and lands on welcome, where restore can repair it.
+      final graph = ref.read(identityGraphProvider);
+      final hasIdentity = graph.value != null;
       final isOnboarding = state.matchedLocation.startsWith('/onboarding');
 
-      if (identity.isLoading) return null;
+      if (graph.isLoading) return null;
       if (!hasIdentity && !isOnboarding) return '/onboarding/welcome';
       // `/onboarding/recovery` and `/onboarding/done` are post-signup — the
       // identity already exists by the time we land on them, so exempt them
@@ -279,13 +283,13 @@ GoRouter buildRouter(Ref ref) {
   );
 }
 
-/// Bridges Riverpod's `identityControllerProvider` into GoRouter's
+/// Bridges Riverpod's `identityGraphProvider` into GoRouter's
 /// `refreshListenable`, so writing an identity in onboarding causes the
 /// redirect rule to reevaluate and navigate to the feed.
 class _IdentityRefresh extends ChangeNotifier {
   _IdentityRefresh(this._ref) {
     _sub = _ref.listen<AsyncValue<dynamic>>(
-      identityControllerProvider,
+      identityGraphProvider,
       (_, _) => notifyListeners(),
     );
   }

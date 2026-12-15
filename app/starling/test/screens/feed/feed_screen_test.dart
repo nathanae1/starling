@@ -1,10 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:starling/models/models.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/screens/feed/feed_screen.dart';
 import 'package:starling/screens/feed/post_card.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/theme/starling_theme.dart';
 import 'package:starling/widgets/empty_feed.dart';
@@ -12,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import '../../helpers/test_overrides.dart';
 
 Widget _harness(ProviderContainer container) {
   final router = GoRouter(
@@ -55,7 +55,7 @@ void main() {
     );
 
     final container = ProviderContainer(
-      overrides: [storageServiceProvider.overrideWithValue(storage)],
+      overrides: [...testOverrides(storage: storage)],
     );
     addTearDown(container.dispose);
 
@@ -77,7 +77,7 @@ void main() {
     await storage.saveEvent(_post('e2', createdAt: 2000));
 
     final container = ProviderContainer(
-      overrides: [storageServiceProvider.overrideWithValue(storage)],
+      overrides: [...testOverrides(storage: storage)],
     );
     addTearDown(container.dispose);
 

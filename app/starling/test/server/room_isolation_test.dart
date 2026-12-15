@@ -7,9 +7,9 @@ import 'package:starling/models/models.dart';
 import 'package:starling/models/protocol_version.dart';
 import 'package:starling/server/handlers/events_handler.dart';
 import 'package:starling/server/handlers/manifest_handler.dart';
-import 'package:starling/services/mocks/mock_content_key_service.dart';
-import 'package:starling/services/mocks/mock_crypto_service.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_content_key_service.dart';
+import '../helpers/mocks/mock_crypto_service.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 
 /// Plan 17 §Required isolation: chatroom kinds (100-103) MUST NOT be served on
@@ -41,7 +41,17 @@ void main() {
       Audience.broadcast,
       msgSeq: seq++,
     );
-    await storage.saveOwnEventWithEncrypted(r.signed, r.encrypted.toBytes());
+    // Restamp a non-zero nonce: the mock's all-zero one is the pre-STR-02
+    // plaintext signature that GET /events refuses to serve.
+    final wire = EncryptedEvent(
+      pubkey: r.encrypted.pubkey,
+      createdAt: r.encrypted.createdAt,
+      epoch: r.encrypted.epoch,
+      msgSeq: r.encrypted.msgSeq,
+      nonce: Uint8List.fromList(List.filled(24, 0x01)),
+      payload: r.encrypted.payload,
+    );
+    await storage.saveOwnEventWithEncrypted(r.signed, wire.toBytes());
     return r.signed;
   }
 
@@ -146,4 +156,33 @@ void main() {
     expect(ids.contains(roomCreate.id), isFalse);
     expect(ids.contains(ownRoomMsg.id), isFalse);
   });
+
+  test(
+    'pre-STR-02 mock plaintext own rows are withheld from GET /events',
+    () async {
+      final real = await saveOwn(EventKind.post);
+      // Stored exactly as the old mock wrote it: all-zero nonce, CBOR payload.
+      final r = contentKey.signAndEncryptForAudience(
+        unsigned(EventKind.post, me.pubkey, at: 2000),
+        Audience.broadcast,
+        msgSeq: seq++,
+      );
+      await storage.saveOwnEventWithEncrypted(r.signed, r.encrypted.toBytes());
+
+      final envelope = await buildEventsEnvelope(
+        storage: storage,
+        contentKey: contentKey,
+        identity: me,
+      );
+      final served = envelope.items
+          .map(
+            (i) => contentKey
+                .decryptEvent(EncryptedEvent.fromBytes(i.payload), me.feedKey)
+                .id,
+          )
+          .toList();
+      expect(served, contains(real.id));
+      expect(served, isNot(contains(r.signed.id)));
+    },
+  );
 }

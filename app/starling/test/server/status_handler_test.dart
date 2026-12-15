@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:starling/models/protocol_version.dart';
 import 'package:starling/server/handlers/status_handler.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_clock.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/services/types.dart';

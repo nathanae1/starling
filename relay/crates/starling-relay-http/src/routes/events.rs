@@ -1,5 +1,5 @@
-//! `GET /events?since=` (read, no auth), `POST /events` (Owner-signed),
-//! and `POST /events/delete` (Owner-signed).
+//! `GET /events?since=` and `POST /events/fetch` (reads, no auth),
+//! `POST /events` (Owner-signed), and `POST /events/delete` (Owner-signed).
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -11,6 +11,7 @@ use starling_relay_storage::{events, immediate_tx, owners, ServedEvent};
 use starling_wire::delete::{DeleteEventsRequest, DeleteReceipt};
 use starling_wire::envelope::build_typed_envelope_page;
 use starling_wire::event_header::EncryptedEventHeader;
+use starling_wire::fetch::FetchEventsRequest;
 use starling_wire::push::{PushBatch, PushReceipt};
 use starling_wire::PROTOCOL_VERSION;
 
@@ -67,6 +68,30 @@ pub async fn get_handler(State(ctx): State<OwnerCtx>, Query(q): Query<EventsQuer
         .map(|i| (i.item_type.as_str(), i.payload.as_slice()));
     let next = page.next.as_ref().map(|(at, id)| (*at, id.as_str()));
     cbor_ok(build_typed_envelope_page(PROTOCOL_VERSION, items, next))
+}
+
+/// `POST /events/fetch` — CBOR `{ids:[text]}` (≤ `MAX_FETCH_IDS`) → an
+/// Envelope of exactly those stored payloads, oldest first; unknown ids
+/// are omitted (STR-03). Same byte budget as a `GET /events` page — a
+/// short response just means the follower re-requests the rest.
+pub async fn fetch_handler(State(ctx): State<OwnerCtx>, body: Bytes) -> Response {
+    let req = match FetchEventsRequest::parse(&body) {
+        Some(r) => r,
+        None => return (StatusCode::BAD_REQUEST, "malformed fetch request").into_response(),
+    };
+    let pubkey = ctx.owner_pubkey;
+    let items = ctx
+        .db
+        .run(move |conn| events::payloads_by_ids(conn, &pubkey, &req.ids, PAGE_BYTE_BUDGET))
+        .await;
+    let items = match items {
+        Ok(i) => i,
+        Err(e) => return internal(e),
+    };
+    let items = items
+        .iter()
+        .map(|i| (i.item_type.as_str(), i.payload.as_slice()));
+    cbor_ok(build_typed_envelope_page(PROTOCOL_VERSION, items, None))
 }
 
 /// `POST /events` — Owner pushes a CBOR `{items:[{id, payload}]}` batch.

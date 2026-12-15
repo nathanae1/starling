@@ -1,7 +1,7 @@
 //! `served_events` DAO — stored EncryptedEvent blobs + manifest queries.
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, params_from_iter, Connection};
 
 #[derive(Debug, Clone)]
 pub struct ServedEvent {
@@ -153,6 +153,47 @@ pub struct EventsPage {
     /// `(created_at, id)` of the last returned row when more rows remain
     /// past this page; `None` when the page completes the range.
     pub next: Option<(i64, String)>,
+}
+
+/// The stored payloads for exactly `ids` (those that exist for `pubkey`),
+/// ordered `(created_at ASC, id ASC)`, for `POST /events/fetch` (STR-03).
+/// Stops at `byte_budget` payload bytes — the first row always fits — so
+/// the caller sees a short response and retries the rest next pass.
+pub fn payloads_by_ids(
+    conn: &Connection,
+    pubkey: &[u8],
+    ids: &[String],
+    byte_budget: i64,
+) -> Result<Vec<ServedPayload>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let sql = format!(
+        "SELECT size, payload, item_type FROM served_events
+         WHERE pubkey = ? AND id IN ({placeholders})
+         ORDER BY created_at ASC, id ASC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let binds = std::iter::once(rusqlite::types::Value::Blob(pubkey.to_vec()))
+        .chain(ids.iter().map(|id| rusqlite::types::Value::Text(id.clone())));
+    let mut rows = stmt
+        .query(params_from_iter(binds))
+        .context("query payloads_by_ids")?;
+    let mut items: Vec<ServedPayload> = Vec::new();
+    let mut bytes = 0i64;
+    while let Some(row) = rows.next().context("step payloads_by_ids")? {
+        let size: i64 = row.get(0)?;
+        if !items.is_empty() && bytes + size > byte_budget {
+            break;
+        }
+        items.push(ServedPayload {
+            payload: row.get(1)?,
+            item_type: row.get(2)?,
+        });
+        bytes += size;
+    }
+    Ok(items)
 }
 
 /// Oldest-first page of stored payloads for `/events`, ordered

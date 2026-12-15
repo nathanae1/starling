@@ -5,7 +5,7 @@ import '../services/signaling/ws_signaling_service.dart';
 import '../services/storage/keychain_manager.dart';
 import 'app_paths_provider.dart';
 import 'follow_provider.dart';
-import 'identity_provider.dart';
+import 'identity_graph_provider.dart';
 import 'service_providers.dart';
 
 part 'server_provider.g.dart';
@@ -19,9 +19,10 @@ class HttpServerController extends _$HttpServerController {
 
   @override
   Future<int?> build() async {
-    final identityAsync = ref.watch(identityControllerProvider);
-    final identity = identityAsync.value;
-    if (identity == null) return null;
+    // Gate on the graph, not the identity row: the server reads
+    // identity-bound providers, which only resolve once the graph is built.
+    final graph = await ref.watch(identityGraphProvider.future);
+    if (graph == null) return null;
 
     final storage = ref.watch(storageServiceProvider);
     final contentKey = ref.watch(contentKeyServiceProvider);
@@ -38,8 +39,7 @@ class HttpServerController extends _$HttpServerController {
       crypto: crypto,
       // Plan 11b — every authenticated inbound /ws/signal channel is
       // handed off to the production WsSignalingService so the dispatcher
-      // can decrypt + route. With the mock binding still in place
-      // (pre-identity), this is a no-op.
+      // can decrypt + route.
       signalingInboundHandler: (channel) {
         final svc = ref.read(signalingServiceProvider);
         if (svc is WsSignalingService) {

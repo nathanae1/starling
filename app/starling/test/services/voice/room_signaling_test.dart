@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:starling/models/signaling_message.dart';
 import 'package:starling/services/clock.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
-import 'package:starling/services/mocks/mock_crypto_service.dart';
-import 'package:starling/services/mocks/mock_signaling_service.dart';
+import '../../helpers/mocks/mock_crypto_service.dart';
+import '../../helpers/mocks/mock_signaling_service.dart';
 import 'package:starling/services/signaling/signaling_dispatcher.dart';
 import 'package:starling/services/voice/room_signaling.dart';
 

@@ -1000,6 +1000,153 @@ async fn events_get_pages_with_next_cursor() {
 }
 
 // ---------------------------------------------------------------------------
+// Id-targeted fetch (STR-03): POST /events/fetch
+// ---------------------------------------------------------------------------
+
+fn insert_raw(ctx: &OwnerCtx, pubkey: &[u8], id: &str, created_at: i64, payload: Vec<u8>) {
+    let conn = ctx.db.get().unwrap();
+    starling_relay_storage::events::insert(
+        &conn,
+        &starling_relay_storage::ServedEvent {
+            pubkey: pubkey.to_vec(),
+            id: id.into(),
+            created_at,
+            msg_seq: 0,
+            nonce: vec![0u8; 24],
+            payload,
+            item_type: "event".into(),
+        },
+    )
+    .unwrap();
+}
+
+/// Payloads of an Envelope body, in order, plus whether it carried a
+/// `next` cursor.
+fn envelope_payloads(body: &[u8]) -> (Vec<Vec<u8>>, bool) {
+    let env: Value = ciborium::from_reader(body).unwrap();
+    let map = env.as_map().unwrap();
+    let items = map
+        .iter()
+        .find(|(k, _)| k.as_text() == Some("items"))
+        .and_then(|(_, v)| v.as_array())
+        .unwrap()
+        .iter()
+        .map(|item| {
+            item.as_map()
+                .unwrap()
+                .iter()
+                .find(|(k, _)| k.as_text() == Some("payload"))
+                .and_then(|(_, v)| v.as_bytes().cloned())
+                .unwrap()
+        })
+        .collect();
+    let has_next = map
+        .iter()
+        .find(|(k, _)| k.as_text() == Some("extensions"))
+        .and_then(|(_, v)| v.as_map())
+        .is_some_and(|ext| ext.iter().any(|(k, _)| k.as_text() == Some("next")));
+    (items, has_next)
+}
+
+fn fetch_request(ids: &[&str]) -> Request<Body> {
+    let req = starling_wire::fetch::FetchEventsRequest {
+        ids: ids.iter().map(|s| s.to_string()).collect(),
+    };
+    Request::post("/events/fetch")
+        .header("content-type", "application/cbor")
+        .body(Body::from(req.to_cbor()))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn events_fetch_returns_exactly_requested_ids_oldest_first() {
+    let f = fixture();
+    insert_raw(&f.ctx, &f.pubkey, "c", 300, vec![3]);
+    insert_raw(&f.ctx, &f.pubkey, "a", 100, vec![1]);
+    insert_raw(&f.ctx, &f.pubkey, "b", 200, vec![2]);
+    // Another Owner's row on the same relay must never be served.
+    let other = SigningKey::from_bytes(&[9u8; 32]).verifying_key().to_bytes();
+    {
+        let conn = f.ctx.db.get().unwrap();
+        owners::insert(
+            &conn,
+            &PairedOwner {
+                pubkey: other.to_vec(),
+                label: None,
+                paired_at: 1,
+                relay_onion_address: "other.onion".into(),
+                local_port: 17001,
+                storage_cap_bytes: None,
+            },
+        )
+        .unwrap();
+    }
+    insert_raw(&f.ctx, &other, "x", 150, vec![9]);
+
+    let (status, body) = send(&f.ctx, fetch_request(&["c", "x", "nope", "a"])).await;
+    assert_eq!(status, StatusCode::OK);
+    let (payloads, has_next) = envelope_payloads(&body);
+    assert_eq!(payloads, vec![vec![1u8], vec![3u8]]);
+    assert!(!has_next);
+
+    let (status, body) = send(&f.ctx, fetch_request(&[])).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(envelope_payloads(&body).0.is_empty());
+}
+
+#[tokio::test]
+async fn events_fetch_rejects_malformed_and_oversized() {
+    let f = fixture();
+    let too_many: Vec<String> = (0..=starling_wire::fetch::MAX_FETCH_IDS)
+        .map(|i| format!("id{i}"))
+        .collect();
+    let refs: Vec<&str> = too_many.iter().map(String::as_str).collect();
+    let (status, _) = send(&f.ctx, fetch_request(&refs)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = send(
+        &f.ctx,
+        Request::post("/events/fetch")
+            .body(Body::from(vec![0xffu8, 0x00]))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = send(
+        &f.ctx,
+        Request::post("/events/fetch")
+            .body(Body::from(cbor(&serde_json::json!({ "ids": [1, 2] }))))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let max: Vec<&str> = refs[..starling_wire::fetch::MAX_FETCH_IDS].to_vec();
+    let (status, _) = send(&f.ctx, fetch_request(&max)).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// The byte budget truncates a response (the first row always fits); the
+/// follower sees a short envelope and re-requests the rest.
+#[tokio::test]
+async fn events_fetch_stops_at_byte_budget() {
+    let f = fixture();
+    let three_mib = 3 * 1024 * 1024;
+    insert_raw(&f.ctx, &f.pubkey, "a", 100, vec![1u8; three_mib]);
+    insert_raw(&f.ctx, &f.pubkey, "b", 200, vec![2u8; three_mib]);
+
+    let (status, body) = send(&f.ctx, fetch_request(&["a", "b"])).await;
+    assert_eq!(status, StatusCode::OK);
+    let (payloads, _) = envelope_payloads(&body);
+    assert_eq!(payloads.len(), 1);
+    assert_eq!(payloads[0][0], 1);
+
+    let (_, body) = send(&f.ctx, fetch_request(&["b"])).await;
+    assert_eq!(envelope_payloads(&body).0.len(), 1);
+}
+
+// ---------------------------------------------------------------------------
 // Deletion (Phase 3): POST /events/delete + POST /media/delete
 // ---------------------------------------------------------------------------
 

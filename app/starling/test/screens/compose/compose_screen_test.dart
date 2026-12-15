@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as img;
+import '../../helpers/test_overrides.dart';
 
 /// Build a fake shell at `/home` that lets us push `/compose` and `/compose/preview`
 /// so `context.pop()` has somewhere to go.
@@ -102,7 +103,7 @@ void main() {
   testWidgets('Next is disabled without a photo, enabled with one', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -121,7 +122,7 @@ void main() {
   testWidgets('Cancel on a clean draft pops immediately (no confirm)', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -135,7 +136,7 @@ void main() {
   testWidgets('Cancel on a dirty draft confirms; Discard clears and pops', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -157,7 +158,7 @@ void main() {
   testWidgets('Keep editing dismisses the confirm and preserves the draft', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -173,7 +174,7 @@ void main() {
   });
 
   testWidgets('system back on a dirty draft also confirms', (tester) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -198,7 +199,7 @@ void main() {
   testWidgets('typing into the textarea updates the caption state', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 
@@ -213,7 +214,7 @@ void main() {
   testWidgets('selected-photo state shows a clear overlay that empties bytes', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     await _openCompose(tester, container);
 

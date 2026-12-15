@@ -1,0 +1,8 @@
+{
+  "projectId": "7bae53e6-5c6d-4f44-beeb-aeda1936249d",
+  "projectName": "Starling Design System",
+  "shape": "manual",
+  "direction": "code->design",
+  "sourceRoot": "app/starling/lib",
+  "syncedFromCommit": "31740fe"
+}

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../../models/models.dart';
-import '../storage_service.dart';
-import '../types.dart';
+import 'package:starling/models/models.dart';
+import 'package:starling/services/storage_service.dart';
+import 'package:starling/services/types.dart';
 
 /// In-memory mock StorageService for testing without a database.
 class MockStorageService implements StorageService {
@@ -312,31 +312,76 @@ class MockStorageService implements StorageService {
     }
   }
 
+  /// Mirrors the drift `_servable` predicate.
+  bool _isServable(Event e, String ownerPubkey) {
+    if (e.kind.isRoomScoped) return false;
+    if (e.pubkey == ownerPubkey) return true;
+    bool anchorsToOwn(Event c) {
+      final ref = c.ref;
+      if (ref == null) return false;
+      return _events[ref]?.pubkey == ownerPubkey;
+    }
+
+    if (e.kind == EventKind.comment) return anchorsToOwn(e);
+    if (e.kind == EventKind.delete && e.ref != null) {
+      final target = _events[e.ref];
+      return target != null &&
+          target.kind == EventKind.comment &&
+          target.pubkey == e.pubkey &&
+          anchorsToOwn(target);
+    }
+    return false;
+  }
+
   @override
-  Future<List<Event>> getOwnAndIncomingRefs(
+  Future<List<Event>> getServableEvents(
     String ownerPubkey, {
     int? since,
+    int? until,
+    String? untilId,
     int? limit,
   }) async {
-    final ownIds = _events.values
-        .where((e) => e.pubkey == ownerPubkey)
-        .map((e) => e.id)
-        .toSet();
     var results = _events.values.where((e) {
-      // Mirror the drift exclusion: chatroom kinds (100-103) never broadcast.
-      if (e.kind.isRoomScoped) return false;
-      return e.pubkey == ownerPubkey ||
-          (e.ref != null && ownIds.contains(e.ref));
+      if (!_isServable(e, ownerPubkey)) return false;
+      if (since != null && e.createdAt < since) return false;
+      if (until != null) {
+        if (untilId != null) {
+          return e.createdAt < until ||
+              (e.createdAt == until && e.id.compareTo(untilId) < 0);
+        }
+        return e.createdAt <= until;
+      }
+      return true;
     }).toList();
-    if (since != null) {
-      results = results.where((e) => e.createdAt >= since).toList();
-    }
-    results.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    results.sort((a, b) {
+      final c = b.createdAt.compareTo(a.createdAt);
+      return c != 0 ? c : b.id.compareTo(a.id);
+    });
     if (limit != null) {
       results = results.take(limit).toList();
     }
     return results;
   }
+
+  @override
+  Future<List<Event>> getServableEventsByIds(
+    String ownerPubkey,
+    List<String> ids,
+  ) async {
+    final results = [
+      for (final id in ids.toSet())
+        if (_events[id] case final e? when _isServable(e, ownerPubkey)) e,
+    ];
+    results.sort((a, b) {
+      final c = a.createdAt.compareTo(b.createdAt);
+      return c != 0 ? c : a.id.compareTo(b.id);
+    });
+    return results;
+  }
+
+  @override
+  Future<Set<String>> getExistingEventIds(Iterable<String> ids) async =>
+      ids.where(_events.containsKey).toSet();
 
   @override
   Future<bool> isEventSaved(String id) async => _savedEventIds.contains(id);

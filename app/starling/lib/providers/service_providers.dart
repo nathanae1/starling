@@ -13,14 +13,6 @@ import '../services/libp2p/libp2p_bridge_stub.dart';
 import '../services/libp2p/libp2p_service.dart';
 import '../utils/feature_flags.dart';
 import '../services/mdns_service.dart';
-import '../services/mocks/mock_content_key_service.dart';
-import '../services/mocks/mock_crypto_service.dart';
-import '../services/mocks/mock_mdns_service.dart';
-import '../services/mocks/mock_network_service.dart';
-import '../services/mocks/mock_signaling_service.dart';
-import '../services/mocks/mock_storage_service.dart';
-import '../services/mocks/mock_tor_service.dart';
-import '../services/network_service.dart';
 import '../services/reaction_service.dart';
 import '../services/room_key_rotation_service.dart';
 import '../services/room_message_service.dart';
@@ -30,20 +22,31 @@ import '../services/signaling_service.dart';
 import '../services/storage/keychain_manager.dart';
 import '../services/storage_service.dart';
 import '../services/tor_service.dart';
+import 'identity_graph_provider.dart';
+import 'sync_provider.dart';
 
 part 'service_providers.g.dart';
 
-@riverpod
-CryptoService cryptoService(Ref ref) => MockCryptoService();
+// Platform leaves. No defaults: `main()` overrides each with the real
+// implementation, and tests override with the mocks in `test/helpers/`.
+// A missed override is a crash, never a silently insecure fallback.
 
 @riverpod
-ContentKeyService contentKeyService(Ref ref) => MockContentKeyService();
+CryptoService cryptoService(Ref ref) =>
+    throw UnimplementedError('cryptoServiceProvider must be overridden');
 
 @riverpod
-StorageService storageService(Ref ref) => MockStorageService();
+StorageService storageService(Ref ref) =>
+    throw UnimplementedError('storageServiceProvider must be overridden');
 
 @riverpod
-TorService torService(Ref ref) => MockTorService();
+TorService torService(Ref ref) =>
+    throw UnimplementedError('torServiceProvider must be overridden');
+
+/// Identity-bound: the graph's [PairwiseContentKeyService].
+@riverpod
+ContentKeyService contentKeyService(Ref ref) =>
+    requireIdentityGraph(ref).contentKey;
 
 /// Plan 11a — libp2p direct-connect tier. Selects the real FFI-backed
 /// bridge on iOS and Android when `kLibp2pEnabled` is true; falls back to
@@ -71,51 +74,29 @@ class OnionAddress extends _$OnionAddress {
 }
 
 @riverpod
-NetworkService networkService(Ref ref) => MockNetworkService();
+MdnsService mdnsService(Ref ref) =>
+    throw UnimplementedError('mdnsServiceProvider must be overridden');
 
-/// Default binding is the in-memory mock so tests don't trigger native
-/// channel activity. Production code overrides this in `main.dart` with
-/// the real `MethodChannelMdnsService`.
-@riverpod
-MdnsService mdnsService(Ref ref) => MockMdnsService();
-
-/// Runtime-settable slot for the production [WsSignalingService].
-///
-/// Plan 11c: this replaces the previous pattern in `main.dart` that
-/// constructed `WsSignalingService` with a closure over a `late
-/// ProviderContainer`, then handed it back to the container via
-/// `overrideWithValue`. That worked but was fragile — the closure was
-/// captured *before* the container existed, surviving only because Dart
-/// `late` captures by reference.
-///
-/// Now: `main.dart` builds the container, constructs the
-/// `WsSignalingService` against the already-built container, and stores
-/// it here via `set(svc)`. [signalingService] watches this slot and
-/// returns whatever is current.
+/// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
+/// (and the old one's channels closed) if the identity changes.
 @Riverpod(keepAlive: true)
-class ProductionSignaling extends _$ProductionSignaling {
-  @override
-  SignalingService? build() => null;
-  void set(SignalingService svc) => state = svc;
-}
-
-/// The default fallback is [MockSignalingService] (so the dispatcher,
-/// upgrader, and tests have a consistent backing) until `main.dart`
-/// installs a real [WsSignalingService] via [ProductionSignaling].
-@riverpod
 SignalingService signalingService(Ref ref) {
-  return ref.watch(productionSignalingProvider) ?? MockSignalingService();
+  final svc = requireIdentityGraph(ref).buildSignaling(
+    resolvePeer: (pubkey) =>
+        ref.read(peerConnectionFactoryProvider).resolve(pubkey),
+  );
+  ref.onDispose(svc.closeAll);
+  return svc;
 }
 
 @riverpod
 Clock clock(Ref ref) => const SystemClock();
 
-/// Shared in-memory feed-key cache. Hydrated at launch (main.dart) with
-/// the identity's current key + the keys we've received from each follow,
-/// then mutated by KeyRotationService and the sync engine. Tests get a
-/// fresh empty cache.
+/// Identity-bound: the graph's shared feed-key cache, hydrated with the
+/// identity's current key + each follow's, then mutated by
+/// KeyRotationService and the sync engine.
 @Riverpod(keepAlive: true)
-FeedKeyCache feedKeyCache(Ref ref) => FeedKeyCache();
+FeedKeyCache feedKeyCache(Ref ref) => requireIdentityGraph(ref).feedKeyCache;
 
 /// Shared mutex serializing post publication against feed-key rotation
 /// (Plan 13). All post-publish services and the rotation service must

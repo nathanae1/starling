@@ -9,14 +9,15 @@ import 'package:starling/providers/relay_providers.dart';
 import 'package:starling/screens/friends/confirm_relay_pairing_sheet.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_clock.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/relay_pairing_initiator.dart';
 import 'package:starling/services/relay_pairing_service.dart';
 import 'package:starling/services/relay_push_coordinator.dart';
 import 'package:starling/services/relay_push_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/theme/starling_theme.dart';
+import '../../helpers/test_overrides.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +77,7 @@ void main() {
     final (service, initiator) = wired;
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         relayPairingServiceProvider.overrideWith((ref) => service),
         relayPairingInitiatorProvider.overrideWith((ref) => initiator),
       ],

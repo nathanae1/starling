@@ -6,8 +6,8 @@ import 'package:starling/services/crypto/key_rotation_service.dart';
 import 'package:starling/services/crypto/publish_lock.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
 import 'package:starling/services/crypto_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_clock.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -11,8 +11,8 @@ import 'package:starling/services/crypto/publish_lock.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
 import 'package:starling/services/crypto_service.dart';
 import 'package:starling/services/follow_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_clock.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/sync/manifest_exchange.dart';
 import 'package:starling/sync/sync_engine.dart';
@@ -484,6 +484,23 @@ class _DirectSyncTransport implements SyncTransport {
       pubkey: _source.identity.pubkey,
       since: since,
     );
+    return _envelopeOf(events);
+  }
+
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection peer,
+    List<String> ids,
+  ) async {
+    _source.identity = (await _source.storage.getIdentity())!;
+    final events = await _source.storage.getServableEventsByIds(
+      _source.identity.pubkey,
+      ids,
+    );
+    return _envelopeOf(events);
+  }
+
+  Envelope _envelopeOf(List<Event> events) {
     final items = <EnvelopeItem>[];
     for (final event in events) {
       // Use the event's persisted msg_seq when available (set at publish);

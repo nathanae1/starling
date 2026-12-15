@@ -6,7 +6,7 @@ import 'types.dart';
 /// Abstract interface for peer discovery and communication.
 ///
 /// Implemented in Plan 09 (LAN) and Plan 11 (Tor).
-/// Mock implementation returns empty/simulated results.
+/// Tests use `MockNetworkService` in `test/helpers/mocks/`.
 abstract class NetworkService {
   // --- LAN discovery ---
 

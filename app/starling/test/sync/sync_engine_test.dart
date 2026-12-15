@@ -8,8 +8,10 @@ import 'package:starling/services/crypto/key_cache.dart';
 import 'package:starling/services/crypto/pairwise_content_key_service.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
 import 'package:starling/services/crypto_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_mdns_service.dart';
+import 'package:starling/services/lan_network_service.dart'
+    show FetchByIdsUnsupportedException;
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_mdns_service.dart';
 import '../helpers/fake_peer_reachability_monitor.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
@@ -354,6 +356,186 @@ void main() {
         );
       },
     );
+
+    test('first full pass stores all 650 in-window events, in id-targeted '
+        'batches, and stamps lastFullSyncAt (STR-03)', () async {
+      for (var i = 0; i < 650; i++) {
+        alice.clock.advance(1);
+        await alice.publishPost('p$i');
+      }
+
+      final report = await bobEngine.syncNow();
+      expect(report.peers.single.status, equals(PeerSyncStatus.synced));
+      expect(report.peers.single.eventsFetched, equals(650));
+      expect(report.peers.single.eventsUnfetched, equals(0));
+      expect(
+        await bob.storage.getEvents(pubkey: alice.identity.pubkey),
+        hasLength(650),
+      );
+      expect(
+        transport.fetchByIdsCalls.map((c) => c.length).toList(),
+        equals([100, 100, 100, 100, 100, 100, 50]),
+      );
+      expect(transport.fetchEnvelopeCalls, equals(0));
+      final follow = await bob.storage.getFollow(alice.identity.pubkey);
+      expect(follow!.lastFullSyncAt, equals(bob.clock.nowUnixSeconds()));
+    });
+
+    test('steady-state sync with 3 missing ids transfers exactly 3 items '
+        '(STR-03)', () async {
+      for (var i = 0; i < 5; i++) {
+        alice.clock.advance(60);
+        await alice.publishPost('old $i');
+      }
+      await bobEngine.syncNow();
+
+      for (var i = 0; i < 3; i++) {
+        alice.clock.advance(60);
+        await alice.publishPost('new $i');
+      }
+      bob.clock.advance(60); // windowed pass: full stamp is fresh
+      transport.fetchByIdsCalls.clear();
+      final report = await bobEngine.syncNow();
+
+      expect(transport.fetchByIdsCalls, hasLength(1));
+      expect(transport.fetchByIdsCalls.single, hasLength(3));
+      expect(report.peers.single.eventsFetched, equals(3));
+      expect(
+        await bob.storage.getEvents(pubkey: alice.identity.pubkey),
+        hasLength(8),
+      );
+    });
+
+    test('a short fetch response holds the cursor and full-pass stamp; the '
+        'next pass completes (STR-03)', () async {
+      for (var i = 0; i < 3; i++) {
+        alice.clock.advance(60);
+        await alice.publishPost('p$i');
+      }
+      transport.dropLastFromNextFetchFor = alice.identity.pubkey;
+
+      final first = await bobEngine.syncNow();
+      expect(first.peers.single.eventsFetched, equals(2));
+      expect(first.peers.single.eventsUnfetched, equals(1));
+      var follow = await bob.storage.getFollow(alice.identity.pubkey);
+      expect(follow!.lastSyncedAt, equals(0));
+      expect(follow.lastFullSyncAt, equals(0));
+
+      bob.clock.advance(60);
+      final second = await bobEngine.syncNow();
+      expect(second.peers.single.eventsFetched, equals(1));
+      expect(second.peers.single.eventsUnfetched, equals(0));
+      follow = await bob.storage.getFollow(alice.identity.pubkey);
+      expect(follow!.lastSyncedAt, greaterThan(0));
+      expect(follow.lastFullSyncAt, equals(bob.clock.nowUnixSeconds()));
+      expect(
+        await bob.storage.getEvents(pubkey: alice.identity.pubkey),
+        hasLength(3),
+      );
+    });
+
+    test('a peer without fetch-by-ids falls back to the since window '
+        '(STR-03)', () async {
+      for (var i = 0; i < 3; i++) {
+        alice.clock.advance(60);
+        await alice.publishPost('p$i');
+      }
+      transport.fetchByIdsUnsupported = true;
+
+      final report = await bobEngine.syncNow();
+      expect(report.peers.single.status, equals(PeerSyncStatus.synced));
+      expect(report.peers.single.eventsFetched, equals(3));
+      expect(transport.fetchEnvelopeCalls, equals(1));
+      final follow = await bob.storage.getFollow(alice.identity.pubkey);
+      expect(follow!.lastFullSyncAt, equals(bob.clock.nowUnixSeconds()));
+    });
+
+    test('full pass skips manifest entries older than the history horizon '
+        '(STR-03)', () async {
+      alice.clock.set(bob.clock.nowUnixSeconds() - kSyncHistoryHorizonSecs - 1);
+      await alice.publishPost('ancient');
+      alice.clock.set(bob.clock.nowUnixSeconds() - 60);
+      await alice.publishPost('recent');
+
+      await bobEngine.syncNow();
+      final stored = await bob.storage.getEvents(pubkey: alice.identity.pubkey);
+      expect(stored.map((e) => String.fromCharCodes(e.content)), ['recent']);
+    });
+
+    group('re-distribution (STR-03)', () {
+      late _Peer carol;
+      late _Peer dave;
+      late String postId;
+
+      setUp(() async {
+        carol = await _Peer.build(crypto, label: 'carol');
+        dave = await _Peer.build(crypto, label: 'dave');
+        alice.clock.advance(60);
+        await alice.publishPost('post');
+        postId = (await alice.storage.getEvents(
+          pubkey: alice.identity.pubkey,
+        )).single.id;
+      });
+
+      tearDown(() async {
+        await carol.dispose();
+        await dave.dispose();
+      });
+
+      test('comments and their author\'s deletes propagate; likes and '
+          'non-author deletes do not', () async {
+        carol.clock.set(alice.clock.nowUnixSeconds() + 10);
+        final comment = carol.sign(
+          kind: EventKind.comment,
+          ref: postId,
+          content: 'nice',
+        );
+        final like = carol.sign(kind: EventKind.like, ref: postId);
+        carol.clock.advance(10);
+        final carolDelete = carol.sign(kind: EventKind.delete, ref: comment.id);
+        dave.clock.set(carol.clock.nowUnixSeconds() + 10);
+        final daveDelete = dave.sign(kind: EventKind.delete, ref: comment.id);
+        for (final e in [comment, like, carolDelete, daveDelete]) {
+          await alice.storage.saveEvent(e);
+        }
+
+        final report = await bobEngine.syncNow();
+        expect(report.peers.single.eventsUnfetched, equals(0));
+        expect(await bob.storage.getEvent(postId), isNotNull);
+        expect(await bob.storage.getEvent(comment.id), isNotNull);
+        expect(await bob.storage.getEvent(carolDelete.id), isNotNull);
+        expect(await bob.storage.getEvent(like.id), isNull);
+        expect(await bob.storage.getEvent(daveDelete.id), isNull);
+      });
+
+      test(
+        'a third-party like smuggled into the envelope is rejected',
+        () async {
+          carol.clock.set(alice.clock.nowUnixSeconds() + 10);
+          final like = carol.sign(kind: EventKind.like, ref: postId);
+          transport.injectExtraItemFor = alice.identity.pubkey;
+          transport.injectedItem = EnvelopeItem(
+            type: 'event',
+            payload: alice.contentKey
+                .encryptEvent(
+                  like,
+                  alice.identity.feedKey,
+                  alice.identity.feedKeyEpoch,
+                  0,
+                )
+                .toBytes(),
+          );
+
+          final report = await bobEngine.syncNow();
+          expect(report.peers.single.eventsFetched, equals(1)); // the post
+          expect(report.peers.single.eventsSkipped, equals(1));
+          expect(await bob.storage.getEvent(like.id), isNull);
+          // Rejected by the re-distribution rule, not a decrypt failure.
+          final follow = await bob.storage.getFollow(alice.identity.pubkey);
+          expect(follow!.lastDecryptFailureAt, isNull);
+        },
+      );
+    });
 
     test('re-running syncNow does not duplicate events', () async {
       alice.clock.advance(60);
@@ -773,6 +955,28 @@ class _Peer {
     identity = (await storage.getIdentity())!;
   }
 
+  /// Signs (without storing) an event authored by this peer — e.g. a
+  /// comment another peer will hold and re-distribute.
+  Event sign({
+    required EventKind kind,
+    required String ref,
+    String content = '',
+  }) {
+    final event = Event(
+      version: '2026-03-24',
+      id: '',
+      pubkey: identity.pubkey,
+      createdAt: clock.nowUnixSeconds(),
+      kind: kind,
+      ref: ref,
+      content: Uint8List.fromList(content.codeUnits),
+      sig: Uint8List(64),
+    );
+    return contentKey
+        .signAndEncryptForAudience(event, Audience.broadcast, msgSeq: 0)
+        .signed;
+  }
+
   /// Like [publishPost], but signs/stores plaintext only — used in
   /// rotation tests where the wire encryption happens elsewhere with a
   /// specific key.
@@ -859,8 +1063,9 @@ class _RouteableTransport implements SyncTransport {
       return Manifest(pubkey: peer.pubkey, events: const [], hasOlder: true);
     }
     final source = _peers[peer.pubkey]!;
-    final events = await source.storage.getEvents(
-      pubkey: peer.pubkey,
+    // Mirrors `GET /manifest?include_comments=1`: the full servable set.
+    final events = await source.storage.getServableEvents(
+      peer.pubkey,
       since: since,
       until: until,
       untilId: untilId,
@@ -888,6 +1093,38 @@ class _RouteableTransport implements SyncTransport {
       pubkey: peer.pubkey,
       since: since,
     );
+    fetchEnvelopeCalls++;
+    return _respond(peer, source, events);
+  }
+
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection peer,
+    List<String> ids,
+  ) async {
+    if (fetchByIdsUnsupported) {
+      throw FetchByIdsUnsupportedException(peer.pubkey);
+    }
+    fetchByIdsCalls.add(List.of(ids));
+    final source = _peers[peer.pubkey]!;
+    source.identity = (await source.storage.getIdentity())!;
+    var events = await source.storage.getServableEventsByIds(peer.pubkey, ids);
+    if (dropLastFromNextFetchFor == peer.pubkey && events.isNotEmpty) {
+      dropLastFromNextFetchFor = null;
+      events = events.sublist(0, events.length - 1);
+    }
+    return _respond(peer, source, events);
+  }
+
+  /// Simulates a peer that predates `POST /events/fetch`.
+  bool fetchByIdsUnsupported = false;
+
+  /// Next id-fetch for this peer omits its newest event (a short response).
+  String? dropLastFromNextFetchFor;
+  final List<List<String>> fetchByIdsCalls = [];
+  int fetchEnvelopeCalls = 0;
+
+  Envelope _respond(PeerConnection peer, _Peer source, List<Event> events) {
     final items = <EnvelopeItem>[];
     for (final event in events) {
       final msgSeq = event.msgSeq ?? 0;

@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:cbor/simple.dart';
 
-import '../../models/models.dart';
-import '../content_key_service.dart';
-import '../crypto/crockford_base32.dart';
+import 'package:starling/models/models.dart';
+import 'package:starling/services/content_key_service.dart';
+import 'package:starling/services/crypto/crockford_base32.dart';
 
 /// In-memory mock ContentKeyService for testing without native FFI.
 /// Uses deterministic values — no real cryptography.

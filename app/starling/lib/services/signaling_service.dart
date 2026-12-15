@@ -17,7 +17,7 @@ import 'types.dart';
 /// indicators) beyond voice rooms.
 ///
 /// Default implementation uses WebSocket on the shelf server (Plan 16).
-/// Mock implementation provides in-memory channels for testing.
+/// Tests use `MockSignalingService` in `test/helpers/mocks/`.
 abstract class SignalingService {
   /// Open a persistent signaling channel to a remote peer.
   ///

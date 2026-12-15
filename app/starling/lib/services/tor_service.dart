@@ -3,7 +3,7 @@ import 'types.dart';
 /// Abstract interface for Tor (Arti) operations.
 ///
 /// Default implementation wraps Arti via Rust FFI (Plan 11).
-/// Mock implementation simulates bootstrap and connections.
+/// Tests use `MockTorService` in `test/helpers/mocks/`.
 /// Bootstrap mode for [TorService.init]. The constants mirror
 /// `ArtiBootstrapMode` in `tor/ffi_bindings.dart` so call sites can use
 /// either without importing FFI details.

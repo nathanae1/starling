@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import '../mdns_service.dart';
-import '../types.dart';
+import 'package:starling/services/mdns_service.dart';
+import 'package:starling/services/types.dart';
 
 /// In-memory `MdnsService` for tests. Tests can drive the cache by calling
 /// [setPeers] / [removePeer]; the broadcast stream emits each change.

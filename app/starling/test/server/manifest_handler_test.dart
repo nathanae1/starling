@@ -1,10 +1,11 @@
 import 'dart:typed_data';
 
 import 'package:cbor/simple.dart';
+import 'package:starling/models/event_kind.dart';
 import 'package:starling/server/handlers/manifest_handler.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_clock.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/services/types.dart';
@@ -159,6 +160,59 @@ void main() {
       expect(seen, ['eD', 'eC', 'eB', 'eA']);
     },
   );
+
+  test('include_comments=1 lists re-distributed comments and pages them '
+      'losslessly; without it only own events are listed (STR-03)', () async {
+    final me = identity.pubkey;
+    await storage.saveEvent(buildEvent(id: 'p1', pubkey: me, createdAt: 100));
+    await storage.saveEvent(
+      buildEvent(
+        id: 'c1',
+        pubkey: 'CAROL',
+        createdAt: 100,
+        kind: EventKind.comment,
+      ).copyWith(ref: 'p1'),
+    );
+    await storage.saveEvent(
+      buildEvent(
+        id: 'l1',
+        pubkey: 'CAROL',
+        createdAt: 100,
+        kind: EventKind.like,
+      ).copyWith(ref: 'p1'),
+    );
+    await storage.saveEvent(
+      buildEvent(
+        id: 'd1',
+        pubkey: 'CAROL',
+        createdAt: 200,
+        kind: EventKind.delete,
+      ).copyWith(ref: 'c1'),
+    );
+
+    Future<List<String>> pageAll(String query) async {
+      final seen = <String>[];
+      var path = '/manifest?$query';
+      while (true) {
+        final res = await get(path, pageLimit: 1);
+        final body = decodeBody(
+          Uint8List.fromList(await res.read().expand((c) => c).toList()),
+        );
+        final events = (body['events'] as List<dynamic>)
+            .cast<Map<dynamic, dynamic>>();
+        seen.addAll(events.map((e) => e['id'] as String));
+        if (body['has_older'] != true) break;
+        final oldest = events.last;
+        path =
+            '/manifest?$query&until=${oldest['created_at']}'
+            '&until_id=${oldest['id']}';
+      }
+      return seen;
+    }
+
+    expect(await pageAll('include_comments=1'), ['d1', 'p1', 'c1']);
+    expect(await pageAll('since=0'), ['p1']);
+  });
 
   test('bare until keeps the old inclusive semantics', () async {
     for (var i = 0; i < 3; i++) {

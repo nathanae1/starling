@@ -1,4 +1,4 @@
-import '../clock.dart';
+import 'package:starling/services/clock.dart';
 
 /// Controllable clock for deterministic tests.
 class MockClock implements Clock {

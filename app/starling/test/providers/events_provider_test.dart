@@ -5,12 +5,12 @@ import 'package:starling/models/models.dart';
 import 'package:starling/models/protocol_version.dart';
 import 'package:starling/providers/events_provider.dart';
 import 'package:starling/providers/identity_provider.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/services/clock.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../helpers/test_overrides.dart';
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);
@@ -42,7 +42,7 @@ void main() {
     addTearDown(db.close);
     final storage = DriftStorageService(db, const _FixedClock(1));
     final container = ProviderContainer(
-      overrides: [storageServiceProvider.overrideWithValue(storage)],
+      overrides: [...testOverrides(storage: storage)],
     );
     addTearDown(container.dispose);
     final events = await container.read(ownEventsProvider.future);
@@ -76,7 +76,7 @@ void main() {
     );
 
     final container = ProviderContainer(
-      overrides: [storageServiceProvider.overrideWithValue(storage)],
+      overrides: [...testOverrides(storage: storage)],
     );
     addTearDown(container.dispose);
 

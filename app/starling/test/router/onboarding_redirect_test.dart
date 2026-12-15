@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:starling/providers/identity_provider.dart';
 import 'package:starling/providers/onboarding_provider.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/router.dart';
 import 'package:starling/screens/feed/feed_screen.dart';
 import 'package:starling/screens/onboarding/done_screen.dart';
@@ -18,6 +17,7 @@ import 'package:starling/services/clock.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/theme/starling_theme.dart';
+import '../helpers/test_overrides.dart';
 
 /// In-memory storage with a pre-seeded identity, so the router's identity gate
 /// treats the user as already onboarded (`hasIdentity == true`).
@@ -33,7 +33,7 @@ Future<ProviderContainer> _buildContainer() async {
   );
   final storage = DriftStorageService(db, const SystemClock());
   final container = ProviderContainer(
-    overrides: [storageServiceProvider.overrideWithValue(storage)],
+    overrides: [...testOverrides(storage: storage)],
   );
   addTearDown(() {
     container.dispose();
@@ -97,7 +97,7 @@ void main() {
       final db = AppDatabase.memory();
       final storage = DriftStorageService(db, const SystemClock());
       final container = ProviderContainer(
-        overrides: [storageServiceProvider.overrideWithValue(storage)],
+        overrides: [...testOverrides(storage: storage)],
       );
       addTearDown(() {
         container.dispose();

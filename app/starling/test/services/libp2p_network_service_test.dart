@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cbor/simple.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:starling/models/models.dart';
+import 'package:starling/services/lan_network_service.dart';
 import 'package:starling/services/libp2p/libp2p_service.dart';
 import 'package:starling/services/libp2p_network_service.dart';
 import 'package:starling/services/types.dart';
@@ -71,6 +72,59 @@ void main() {
       final got = await service.fetchEnvelope(peer(), since: 1700000000);
       expect(got.version, '2026-03-24');
       expect(got.items.length, 1);
+    });
+
+    test('fetchEventsByIds sends {ids} on the events-fetch protocol '
+        '(STR-03)', () async {
+      final env = Envelope(
+        version: '2026-03-24',
+        items: [EnvelopeItem(type: 'event', payload: Uint8List(0))],
+      );
+      fake.respond('/starling/sync/events-fetch/1', env.toBytes());
+
+      final got = await service.fetchEventsByIds(peer(), ['a', 'b']);
+      expect(got.items.length, 1);
+      final req =
+          cbor.decode(fake.lastWrite('/starling/sync/events-fetch/1'))
+              as Map<dynamic, dynamic>;
+      expect(req['ids'], ['a', 'b']);
+    });
+
+    test('fetchEventsByIds maps an unsupported protocol to '
+        'FetchByIdsUnsupportedException; other errors stay network '
+        'errors (STR-03)', () async {
+      fake.setErrorFor(
+        '/starling/sync/events-fetch/1',
+        const Libp2pStreamException(
+          'open_stream: failed to open stream: remote peer does not support '
+          '/starling/sync/events-fetch/1',
+        ),
+      );
+      await expectLater(
+        service.fetchEventsByIds(peer(), ['a']),
+        throwsA(isA<FetchByIdsUnsupportedException>()),
+      );
+
+      fake.setErrorFor(
+        '/starling/sync/events-fetch/1',
+        const Libp2pStreamException('stream reset'),
+      );
+      await expectLater(
+        service.fetchEventsByIds(peer(), ['a']),
+        throwsA(isA<NetworkException>()),
+      );
+    });
+
+    test('fetchManifest asks for re-distributed comments (STR-03)', () async {
+      fake.respond(
+        '/starling/sync/manifest/1',
+        _encode({'pubkey': remotePubkey, 'events': [], 'has_older': false}),
+      );
+      await service.fetchManifest(peer());
+      final req =
+          cbor.decode(fake.lastWrite('/starling/sync/manifest/1'))
+              as Map<dynamic, dynamic>;
+      expect(req['include_comments'], isTrue);
     });
 
     test('fetchMedia returns raw bytes', () async {

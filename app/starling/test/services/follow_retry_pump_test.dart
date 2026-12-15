@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:starling/models/connection_card.dart';
 import 'package:starling/services/follow_retry_pump.dart';
 import 'package:starling/services/follow_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_crypto_service.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_crypto_service.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 
 import '../helpers/fake_peer_reachability_monitor.dart';

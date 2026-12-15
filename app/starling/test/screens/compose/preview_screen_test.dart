@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as img;
+import '../../helpers/test_overrides.dart';
 
 class _StubPostService implements PostService {
   _StubPostService({this.shouldThrow = false});
@@ -114,7 +115,10 @@ void main() {
   ) async {
     final stub = _StubPostService();
     final container = ProviderContainer(
-      overrides: [postServiceProvider.overrideWithValue(stub)],
+      overrides: [
+        ...testOverrides(),
+        postServiceProvider.overrideWithValue(stub),
+      ],
     );
     addTearDown(container.dispose);
 
@@ -132,7 +136,10 @@ void main() {
   testWidgets('Back to edit pops back to compose', (tester) async {
     final stub = _StubPostService();
     final container = ProviderContainer(
-      overrides: [postServiceProvider.overrideWithValue(stub)],
+      overrides: [
+        ...testOverrides(),
+        postServiceProvider.overrideWithValue(stub),
+      ],
     );
     addTearDown(container.dispose);
 
@@ -155,7 +162,10 @@ void main() {
   ) async {
     final stub = _StubPostService();
     final container = ProviderContainer(
-      overrides: [postServiceProvider.overrideWithValue(stub)],
+      overrides: [
+        ...testOverrides(),
+        postServiceProvider.overrideWithValue(stub),
+      ],
     );
     addTearDown(container.dispose);
 
@@ -178,7 +188,10 @@ void main() {
   ) async {
     final stub = _StubPostService(shouldThrow: true);
     final container = ProviderContainer(
-      overrides: [postServiceProvider.overrideWithValue(stub)],
+      overrides: [
+        ...testOverrides(),
+        postServiceProvider.overrideWithValue(stub),
+      ],
     );
     addTearDown(container.dispose);
 

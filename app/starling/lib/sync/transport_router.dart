@@ -81,10 +81,27 @@ class TransportRouter implements SyncTransport {
       _pick(peer).fetchEnvelope(peer, since: since);
 
   @override
+  Future<Envelope> fetchEventsByIds(PeerConnection peer, List<String> ids) =>
+      _pick(peer).fetchEventsByIds(peer, ids);
+
+  @override
   Future<Uint8List> fetchMedia(PeerConnection peer, String hash) =>
       _pick(peer).fetchMedia(peer, hash);
 
   @override
   Future<void> pushEnvelope(PeerConnection peer, Envelope envelope) =>
       _pick(peer).pushEnvelope(peer, envelope);
+}
+
+/// Picks the [SyncTransport] for the current tier availability. LAN-only
+/// until Tor is ready; once it is, a [TransportRouter] dispatches per
+/// `connection.transport`. Shared by the foreground `syncTransportProvider`
+/// and `BackgroundSyncRunner` so both roots route identically.
+SyncTransport buildSyncTransport({
+  required SyncTransport lan,
+  SyncTransport? tor,
+  SyncTransport? libp2p,
+}) {
+  if (tor == null) return lan;
+  return TransportRouter(lan: lan, tor: tor, libp2p: libp2p);
 }

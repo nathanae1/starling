@@ -56,6 +56,7 @@ Owner signature headers below.
 | `GET` | `/status` | none | — | JSON `{pubkey, version, event_count, storage_used, storage_limit, media_storage_used, voice:{enabled, max_participants, slot_count}}` |
 | `GET` | `/manifest?since=&until=&until_id=` | none | — | CBOR `{pubkey, events:[{id,created_at}], has_older}` |
 | `GET` | `/events?since=&since_id=` | none | — | CBOR `Envelope` of stored items; truncated pages carry the next keyset cursor in `extensions["next"]` |
+| `POST` | `/events/fetch` | none | CBOR `{ids:[...]}` (≤ 200) | `200` CBOR `Envelope` of exactly the requested stored items, oldest first; unknown ids omitted; stops at the page byte budget; `400` if malformed or over the cap |
 | `GET` | `/media/<hash>` | none | — | raw `nonce‖ciphertext` blob (`application/octet-stream`) |
 | `POST` | `/events` | owner-sig | CBOR `{items:[{id, payload, type?}]}` | `202` CBOR `{accepted, rejected}` |
 | `POST` | `/events/delete` | owner-sig | CBOR `{ids:[...]}` | `200` CBOR `{deleted, missing}` |
@@ -71,7 +72,10 @@ Admin onion: `POST /pair` only (see "Pairing").
 **Paging.** `/manifest` and `/events` are keyset-paged: a client passes the
 oldest returned `(created_at, id)` back as the cursor. `/events` also bounds
 each page by cumulative payload bytes, so an anonymous read can never force
-the relay to buffer an unbounded amount of RAM.
+the relay to buffer an unbounded amount of RAM. `POST /events/fetch` (STR-03)
+is the id-targeted read that followers actually sync with. It uses the same
+byte budget, and a short response just means the follower asks for the
+rest on its next pass.
 
 **Item types.** `POST /events` items carry an optional `type` (default
 `"event"`). The relay stores and serves back whatever type it receives, so an

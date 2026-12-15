@@ -1,7 +1,7 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:starling/services/lifecycle/onion_publisher.dart';
-import 'package:starling/services/mocks/mock_tor_service.dart';
+import '../../helpers/mocks/mock_tor_service.dart';
 
 /// MockTorService plus a call log so tests can assert how many publishes ran
 /// and on which ports. Reuses the parent's `failCreateOnionCount` injector.

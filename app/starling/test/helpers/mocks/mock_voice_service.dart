@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import '../../models/voice_room.dart';
-import '../voice_service.dart';
+import 'package:starling/models/voice_room.dart';
+import 'package:starling/services/voice_service.dart';
 
 /// In-memory [VoiceService] for tests — no platform bindings. Produces fake
 /// SDP/ICE payloads and records calls so room-management tests can assert the

@@ -26,6 +26,12 @@ import '../../sync/sealed_delivery.dart';
 ///   Connection card, sealed like `new_feed_key` (`{encrypted_card, nonce,
 ///   created_at}`) and acked via `card_seen_at`.
 ///
+/// `include_comments=1` (STR-03): list the owner's full servable set —
+/// own events plus the third-party comments (and their authors' deletes)
+/// that `/events` re-distributes — so an id-targeted `POST /events/fetch`
+/// can pull exactly the diff. Off by default so older clients, which diff
+/// only against the owner's pubkey, don't see those ids as forever-missing.
+///
 /// `has_older` paging: clients set `until = oldest.createdAt, until_id =
 /// oldest.id` on the next call — the pair is a strict keyset cursor, so
 /// same-second events truncated by the page limit are never skipped. Bare
@@ -63,6 +69,7 @@ Handler manifestHandler({
       return Response(400, body: 'invalid until');
     }
     final untilId = params['until_id'];
+    final includeComments = params['include_comments'] == '1';
     final requesterPubkey = params['requester_pubkey'];
     final ackRotationAt = _parseInt(params['ack_rotation_at']);
     if (params.containsKey('ack_rotation_at') && ackRotationAt == null) {
@@ -87,6 +94,7 @@ Handler manifestHandler({
       since: since,
       until: until,
       untilId: untilId,
+      includeComments: includeComments,
       requesterPubkey: requesterPubkey,
       ackRotationAt: ackRotationAt,
       cardSeenAt: cardSeenAt,
@@ -109,6 +117,7 @@ Future<Uint8List> buildManifestResponseBytes({
   int? since,
   int? until,
   String? untilId,
+  bool includeComments = false,
   String? requesterPubkey,
   int? ackRotationAt,
   int? cardSeenAt,
@@ -130,13 +139,21 @@ Future<Uint8List> buildManifestResponseBytes({
   }
 
   final fetched =
-      (await storage.getEvents(
-            pubkey: identity.pubkey,
-            since: since,
-            until: until,
-            untilId: untilId,
-            limit: pageLimit + 1,
-          ))
+      (includeComments
+              ? await storage.getServableEvents(
+                  identity.pubkey,
+                  since: since,
+                  until: until,
+                  untilId: untilId,
+                  limit: pageLimit + 1,
+                )
+              : await storage.getEvents(
+                  pubkey: identity.pubkey,
+                  since: since,
+                  until: until,
+                  untilId: untilId,
+                  limit: pageLimit + 1,
+                ))
           // Chatroom kinds (100-103) are membership-scoped and must not appear in
           // the feed manifest followers pull (Plan 17 isolation).
           .where((e) => !e.kind.isRoomScoped)

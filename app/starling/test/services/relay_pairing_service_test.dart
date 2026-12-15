@@ -7,8 +7,8 @@ import 'package:http/testing.dart';
 import 'package:starling/models/models.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/relay_pairing_initiator.dart';
 import 'package:starling/services/relay_pairing_service.dart';
 import 'package:starling/services/relay_push_coordinator.dart';
@@ -58,11 +58,14 @@ void main() {
     return RelayPairingService(
       initiatorLookup: () => RelayPairingInitiator(
         crypto: crypto,
-        httpClient: pairClient ?? MockClient((_) async => http.Response('', 200)),
+        httpClient:
+            pairClient ?? MockClient((_) async => http.Response('', 200)),
       ),
       pushCoordinatorLookup: () async => buildCoordinator(storage, kp),
       pushServiceLookup: () {
-        final client = (pushClient ?? () => MockClient((_) async => http.Response('', 200)))();
+        final client =
+            (pushClient ??
+            () => MockClient((_) async => http.Response('', 200)))();
         return client == null
             ? null
             : RelayPushService(crypto: crypto, httpClient: client);

@@ -4,7 +4,7 @@ import 'package:cbor/simple.dart';
 import 'package:starling/models/models.dart';
 import 'package:starling/services/lan_network_service.dart'
     show NetworkException;
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/sync/outbound_drain.dart';
 import 'package:starling/sync/sync_engine.dart';
@@ -31,6 +31,12 @@ class _CapturingTransport implements SyncTransport {
   @override
   Future<Envelope> fetchEnvelope(PeerConnection peer, {int? since}) async =>
       throw UnimplementedError();
+
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection peer,
+    List<String> ids,
+  ) async => throw UnimplementedError();
 
   @override
   Future<Uint8List> fetchMedia(PeerConnection peer, String hash) async =>

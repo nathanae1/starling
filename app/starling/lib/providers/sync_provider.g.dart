@@ -67,10 +67,9 @@ final class PeerConnectionFactoryProvider
 String _$peerConnectionFactoryHash() =>
     r'1ec5d4af777fc9e9ed1306bbfdaa1e0646bab2f2';
 
-/// LanNetworkService singleton. The default `networkServiceProvider` is
-/// the abstract interface (mock by default); the concrete LAN client is
-/// kept separate so the sync engine can call `fetchEnvelope`, which is a
-/// LAN-specific method not yet on the cross-tier interface.
+/// LanNetworkService singleton. The sync engine and media fetcher dial
+/// through this concrete LAN client (it also carries `fetchEnvelope`,
+/// which is not yet on the cross-tier interface).
 ///
 /// `keepAlive: true` because the wrapped `http.Client` is a connection-
 /// pooling singleton — auto-disposing closes it, and a brief watcher gap
@@ -81,10 +80,9 @@ String _$peerConnectionFactoryHash() =>
 @ProviderFor(lanNetworkService)
 final lanNetworkServiceProvider = LanNetworkServiceProvider._();
 
-/// LanNetworkService singleton. The default `networkServiceProvider` is
-/// the abstract interface (mock by default); the concrete LAN client is
-/// kept separate so the sync engine can call `fetchEnvelope`, which is a
-/// LAN-specific method not yet on the cross-tier interface.
+/// LanNetworkService singleton. The sync engine and media fetcher dial
+/// through this concrete LAN client (it also carries `fetchEnvelope`,
+/// which is not yet on the cross-tier interface).
 ///
 /// `keepAlive: true` because the wrapped `http.Client` is a connection-
 /// pooling singleton — auto-disposing closes it, and a brief watcher gap
@@ -100,10 +98,9 @@ final class LanNetworkServiceProvider
           LanNetworkService
         >
     with $Provider<LanNetworkService> {
-  /// LanNetworkService singleton. The default `networkServiceProvider` is
-  /// the abstract interface (mock by default); the concrete LAN client is
-  /// kept separate so the sync engine can call `fetchEnvelope`, which is a
-  /// LAN-specific method not yet on the cross-tier interface.
+  /// LanNetworkService singleton. The sync engine and media fetcher dial
+  /// through this concrete LAN client (it also carries `fetchEnvelope`,
+  /// which is not yet on the cross-tier interface).
   ///
   /// `keepAlive: true` because the wrapped `http.Client` is a connection-
   /// pooling singleton — auto-disposing closes it, and a brief watcher gap
@@ -390,7 +387,7 @@ final class SyncTransportProvider
   }
 }
 
-String _$syncTransportHash() => r'104948cfa481b6ec813ff734cf0f3d87e75014f8';
+String _$syncTransportHash() => r'6e5427f1ff23eb1f530efacc4b220dd73830cd1b';
 
 /// Best-effort fan-out from the local poster to every accepted follower
 /// whose connection is reachable. Used by `DefaultPostService` after a
@@ -620,20 +617,23 @@ final class SignalingDispatcherProvider
 String _$signalingDispatcherHash() =>
     r'75ba52ab326c62a2f06db77aa3c3b777cb315c9d';
 
-/// Routes each peer's HTTP calls to either [lanNetworkServiceProvider]
-/// or [torNetworkServiceProvider] based on `connection.transport`.
+/// Identity-bound. Built by [IdentityGraph.buildSyncEngine] — the same
+/// factory `BackgroundSyncRunner` uses — with the foreground's reactive
+/// transports and reachability state.
 
 @ProviderFor(syncEngine)
 final syncEngineProvider = SyncEngineProvider._();
 
-/// Routes each peer's HTTP calls to either [lanNetworkServiceProvider]
-/// or [torNetworkServiceProvider] based on `connection.transport`.
+/// Identity-bound. Built by [IdentityGraph.buildSyncEngine] — the same
+/// factory `BackgroundSyncRunner` uses — with the foreground's reactive
+/// transports and reachability state.
 
 final class SyncEngineProvider
     extends $FunctionalProvider<SyncEngine, SyncEngine, SyncEngine>
     with $Provider<SyncEngine> {
-  /// Routes each peer's HTTP calls to either [lanNetworkServiceProvider]
-  /// or [torNetworkServiceProvider] based on `connection.transport`.
+  /// Identity-bound. Built by [IdentityGraph.buildSyncEngine] — the same
+  /// factory `BackgroundSyncRunner` uses — with the foreground's reactive
+  /// transports and reachability state.
   SyncEngineProvider._()
     : super(
         from: null,
@@ -667,7 +667,7 @@ final class SyncEngineProvider
   }
 }
 
-String _$syncEngineHash() => r'e32bd88c9bf29cc8faa0331b299d394a220a52c7';
+String _$syncEngineHash() => r'8bc4fccce3d34273d17e7299b41f81ef872b1a99';
 
 /// Surfaces sync state to the UI and exposes [syncNow] for pull-to-refresh.
 
@@ -705,7 +705,7 @@ final class SyncControllerProvider
   }
 }
 
-String _$syncControllerHash() => r'98ce29548449bf63bd53e695080e69b9a39b66f8';
+String _$syncControllerHash() => r'ce340be60ad79800e2c40d7273a50d0a5879325d';
 
 /// Surfaces sync state to the UI and exposes [syncNow] for pull-to-refresh.
 

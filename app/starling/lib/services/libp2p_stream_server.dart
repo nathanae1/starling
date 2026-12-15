@@ -70,6 +70,7 @@ class Libp2pStreamServer {
 
   static const _pManifest = '/starling/sync/manifest/1';
   static const _pEvents = '/starling/sync/events/1';
+  static const _pEventsFetch = '/starling/sync/events-fetch/1';
   static const _pEventsPush = '/starling/sync/events-push/1';
   static const _pMedia = '/starling/sync/media/1';
   static const _pFollowRequest = '/starling/sync/follow-request/1';
@@ -84,6 +85,10 @@ class Libp2pStreamServer {
     _started = true;
     _libp2p.registerInboundHandler(_pManifest, _handleStream(_handleManifest));
     _libp2p.registerInboundHandler(_pEvents, _handleStream(_handleEvents));
+    _libp2p.registerInboundHandler(
+      _pEventsFetch,
+      _handleStream(_handleEventsFetch),
+    );
     _libp2p.registerInboundHandler(
       _pEventsPush,
       _handleStream(_handleEventsPush),
@@ -123,6 +128,7 @@ class Libp2pStreamServer {
     int? ackRotationAt;
     int? cardSeenAt;
     Uint8List? ackSig;
+    var includeComments = false;
     if (decoded is Map) {
       since = decoded['since'] as int?;
       until = decoded['until'] as int?;
@@ -131,6 +137,7 @@ class Libp2pStreamServer {
       ackRotationAt = decoded['ack_rotation_at'] as int?;
       cardSeenAt = decoded['card_seen_at'] as int?;
       ackSig = _asBytes(decoded['ack_sig']);
+      includeComments = decoded['include_comments'] == true;
     }
     return buildManifestResponseBytes(
       storage: _storage,
@@ -139,6 +146,7 @@ class Libp2pStreamServer {
       since: since,
       until: until,
       untilId: untilId,
+      includeComments: includeComments,
       requesterPubkey: requesterPubkey,
       ackRotationAt: ackRotationAt,
       cardSeenAt: cardSeenAt,
@@ -161,6 +169,24 @@ class Libp2pStreamServer {
       contentKey: _contentKey,
       identity: identity,
       since: since,
+    );
+    return envelope.toBytes();
+  }
+
+  Future<Uint8List> _handleEventsFetch(Uint8List req) async {
+    final identity = await _identityLookup();
+    if (identity == null) {
+      throw StateError('events-fetch: identity not loaded');
+    }
+    final ids = parseFetchIdsRequest(req);
+    if (ids == null) {
+      throw const FormatException('events-fetch: invalid request');
+    }
+    final envelope = await buildEventsEnvelopeByIds(
+      storage: _storage,
+      contentKey: _contentKey,
+      identity: identity,
+      ids: ids,
     );
     return envelope.toBytes();
   }

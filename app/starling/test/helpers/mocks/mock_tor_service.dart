@@ -1,5 +1,5 @@
-import '../tor_service.dart';
-import '../types.dart';
+import 'package:starling/services/tor_service.dart';
+import 'package:starling/services/types.dart';
 
 /// Simulated TorService for testing without a real Tor client.
 class MockTorService implements TorService {

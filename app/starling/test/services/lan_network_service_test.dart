@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:starling/services/lan_network_service.dart';
-import 'package:starling/services/mocks/mock_mdns_service.dart';
+import '../helpers/mocks/mock_mdns_service.dart';
 import 'package:starling/services/types.dart';
 
 void main() {
@@ -64,7 +64,63 @@ void main() {
         expect(q['ack_rotation_at'], '500');
         expect(q['card_seen_at'], '600');
         expect(q['ack_sig'], 'ab' * 64);
+        expect(q['include_comments'], '1');
       });
     }
+  });
+
+  group('LanNetworkService.fetchEventsByIds (STR-03)', () {
+    const peer = PeerConnection(
+      pubkey: 'peer-1',
+      baseUrl: 'http://peer.example:80',
+      transport: PeerTransport.lan,
+    );
+
+    LanNetworkService serviceAnswering(
+      int status, {
+      void Function(http.Request)? onRequest,
+    }) => LanNetworkService(
+      mdns: MockMdnsService(),
+      httpClient: MockClient((req) async {
+        onRequest?.call(req);
+        return http.Response.bytes(
+          status == 200
+              ? cbor.encode(<String, dynamic>{
+                  'version': '2026-03-24',
+                  'items': <dynamic>[],
+                })
+              : const <int>[],
+          status,
+        );
+      }),
+    );
+
+    test('POSTs {ids} as CBOR to /events/fetch', () async {
+      late http.Request captured;
+      await serviceAnswering(
+        200,
+        onRequest: (r) => captured = r,
+      ).fetchEventsByIds(peer, ['a', 'b']);
+      expect(captured.method, 'POST');
+      expect(captured.url.path, '/events/fetch');
+      final body = cbor.decode(captured.bodyBytes) as Map<dynamic, dynamic>;
+      expect(body['ids'], ['a', 'b']);
+    });
+
+    for (final status in [404, 405]) {
+      test('$status means the peer predates the route', () async {
+        await expectLater(
+          serviceAnswering(status).fetchEventsByIds(peer, ['a']),
+          throwsA(isA<FetchByIdsUnsupportedException>()),
+        );
+      });
+    }
+
+    test('other failures stay NetworkException', () async {
+      await expectLater(
+        serviceAnswering(500).fetchEventsByIds(peer, ['a']),
+        throwsA(isA<NetworkException>()),
+      );
+    });
   });
 }

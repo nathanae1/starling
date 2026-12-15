@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import '../../models/models.dart';
-import '../signaling_service.dart';
-import '../types.dart';
+import 'package:starling/models/models.dart';
+import 'package:starling/services/signaling_service.dart';
+import 'package:starling/services/types.dart';
 
 /// In-memory mock [SignalingService] for testing without real WebSockets.
 ///

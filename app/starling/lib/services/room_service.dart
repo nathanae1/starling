@@ -7,6 +7,7 @@ import 'clock.dart';
 import 'content_key_service.dart';
 import 'crypto/publish_lock.dart';
 import 'crypto_service.dart';
+import 'plaintext_event_remediation.dart';
 import 'room_key_rotation_service.dart';
 import 'storage_service.dart';
 import 'types.dart';
@@ -358,7 +359,8 @@ class DefaultRoomService implements RoomService {
   /// once ingest persists their payload) — bounded, per the v1 design.
   Future<void> _replayHistoryTo(String pubkey, String roomId) async {
     final createPayload = await _storage.getEncryptedPayload(roomId);
-    if (createPayload != null) {
+    // Never replay pre-STR-02 mock plaintext (see PlaintextEventRemediation).
+    if (createPayload != null && !isMockEncryptedPayload(createPayload)) {
       await fanOutRoomEvent(_storage, pubkey, roomId, createPayload);
     }
     final msgs = await _storage.getEventsByRef(
@@ -370,7 +372,7 @@ class DefaultRoomService implements RoomService {
         : msgs.sublist(msgs.length - kRoomHistoryReplayLimit);
     for (final msg in recent) {
       final payload = await _storage.getEncryptedPayload(msg.id);
-      if (payload != null) {
+      if (payload != null && !isMockEncryptedPayload(payload)) {
         await fanOutRoomEvent(_storage, pubkey, roomId, payload);
       }
     }

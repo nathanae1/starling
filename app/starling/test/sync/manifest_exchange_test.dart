@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
 import 'package:starling/models/models.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:starling/sync/manifest_exchange.dart';
 import 'package:starling/sync/sync_engine.dart';
@@ -180,7 +180,8 @@ void main() {
     expect(transport.calls[1].requesterPubkey, isNull);
     expect(transport.calls[1].ackRotationAt, isNull);
 
-    expect(diff.missingIds, equals(const ['id-3', 'id-1']));
+    // Oldest first, so a post is fetched before comments anchored to it.
+    expect(diff.missingIds, equals(const ['id-1', 'id-3']));
     // Envelope fetch window = the oldest MISSING entry, not the oldest
     // entry overall.
     expect(diff.windowSince, equals(100));
@@ -188,6 +189,67 @@ void main() {
     expect(diff.hasOlder, isFalse);
     // First-page deliveries are carried through.
     expect(diff.newFeedKey?.createdAt, equals(5000));
+  });
+
+  const peer = PeerConnection(
+    pubkey: 'alice',
+    baseUrl: 'http://x',
+    transport: PeerTransport.lan,
+  );
+  Follow follow() => Follow(
+    pubkey: 'alice',
+    connectionCard: '',
+    feedKey: Uint8List(32),
+    lastSyncedAt: 0,
+  );
+
+  test('diff checks presence by id, so a stored third-party comment the '
+      'peer re-distributes is not reported missing (STR-03)', () async {
+    final storage = MockStorageService();
+    await storage.saveEvent(
+      _event(id: 'carol-comment', pubkey: 'carol', createdAt: 150),
+    );
+    final transport = _StaticTransport(
+      const Manifest(
+        pubkey: 'alice',
+        events: [
+          ManifestEntry(id: 'carol-comment', createdAt: 150),
+          ManifestEntry(id: 'dave-comment', createdAt: 160),
+        ],
+        hasOlder: false,
+      ),
+    );
+    final exchange = ManifestExchange(transport: transport, storage: storage);
+    final windowed = await exchange.fetchAndDiff(peer, follow());
+    expect(windowed.missingIds, equals(const ['dave-comment']));
+    final full = await exchange.fetchAndDiffFull(peer, follow());
+    expect(full.missingIds, equals(const ['dave-comment']));
+  });
+
+  test('fetchAndDiffFull ignores entries older than the history horizon '
+      '(STR-03)', () async {
+    final storage = MockStorageService();
+    final transport = _StaticTransport(
+      const Manifest(
+        pubkey: 'alice',
+        events: [
+          ManifestEntry(id: 'new', createdAt: 2000),
+          ManifestEntry(id: 'edge', createdAt: 1000),
+          ManifestEntry(id: 'evicted', createdAt: 999),
+        ],
+        hasOlder: false,
+      ),
+    );
+    final exchange = ManifestExchange(transport: transport, storage: storage);
+    final diff = await exchange.fetchAndDiffFull(
+      peer,
+      follow(),
+      horizonSince: 1000,
+    );
+    expect(diff.missingIds, equals(const ['edge', 'new']));
+    expect(diff.windowSince, equals(1000));
+    // The cursor still tracks everything the peer listed.
+    expect(diff.maxCreatedAt, equals(2000));
   });
 }
 
@@ -257,6 +319,12 @@ class _PagingTransport implements SyncTransport {
       const Envelope(version: '2026-03-24', items: []);
 
   @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection peer,
+    List<String> ids,
+  ) async => const Envelope(version: '2026-03-24', items: []);
+
+  @override
   Future<Uint8List> fetchMedia(PeerConnection peer, String hash) async =>
       Uint8List(0);
 
@@ -283,6 +351,12 @@ class _StaticTransport implements SyncTransport {
   @override
   Future<Envelope> fetchEnvelope(PeerConnection peer, {int? since}) async =>
       const Envelope(version: '2026-03-24', items: []);
+
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection peer,
+    List<String> ids,
+  ) async => const Envelope(version: '2026-03-24', items: []);
 
   @override
   Future<Uint8List> fetchMedia(PeerConnection peer, String hash) async =>

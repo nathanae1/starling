@@ -8,6 +8,7 @@ import 'package:starling/widgets/sync_dot.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../../helpers/test_overrides.dart';
 
 class _FixedClock implements Clock {
   const _FixedClock(this.now);
@@ -36,6 +37,7 @@ void main() {
   testWidgets('default mode shows the SyncDot', (tester) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(state: SyncState.synced),
         ),
@@ -53,7 +55,7 @@ void main() {
   testWidgets('tapping magnifier swaps to search mode with autofocused field', (
     tester,
   ) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_harness(container));
@@ -69,7 +71,7 @@ void main() {
   });
 
   testWidgets('Cancel exits search mode and clears the query', (tester) async {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
 
     await tester.pumpWidget(_harness(container));
@@ -99,6 +101,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(
             state: SyncState.syncing,
@@ -122,6 +125,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(
             state: SyncState.syncing,
@@ -144,6 +148,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(
             state: SyncState.connecting,
@@ -167,6 +172,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(state: SyncState.connecting, totalFriends: 2),
         ),
@@ -183,6 +189,7 @@ void main() {
   testWidgets('sync problem shows the retry affordance', (tester) async {
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(
             state: SyncState.problem,
@@ -209,6 +216,7 @@ void main() {
     const now = 1_000_000;
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         clockProvider.overrideWithValue(const _FixedClock(now)),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(
@@ -232,6 +240,7 @@ void main() {
     const now = 1_000_000;
     final container = ProviderContainer(
       overrides: [
+        ...testOverrides(),
         clockProvider.overrideWithValue(const _FixedClock(now)),
         syncStatusProvider.overrideWithValue(
           const SyncStatus(

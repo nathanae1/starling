@@ -6,20 +6,18 @@ import 'package:http/http.dart' as http;
 
 import '../../sync/peer_connection_factory.dart';
 import '../../sync/peer_reachability_monitor.dart';
-import '../../sync/sync_engine.dart';
 import '../../sync/transport_router.dart';
 import '../clock.dart';
-import '../crypto/key_cache.dart';
-import '../crypto/pairwise_content_key_service.dart';
 import '../crypto/sodium_crypto_service.dart';
+import '../identity_graph.dart';
 import '../lan_network_service.dart';
 import '../lifecycle/lifecycle_manager.dart' show torDataDirectory;
 import '../mdns_service.dart';
-import '../mocks/mock_tor_service.dart';
-import '../storage/database.dart';
 import '../storage/drift_storage_service.dart';
 import '../storage/keychain_manager.dart';
+import '../storage/open_storage.dart';
 import '../tor/arti_tor_service.dart';
+import '../tor/disabled_tor_service.dart';
 import '../tor/tor_http_client.dart';
 import '../tor_service.dart';
 
@@ -67,38 +65,22 @@ class BackgroundSyncRunner {
     final lanHttp = http.Client();
     try {
       // --- Boot stack: same primitives as `main()` in main.dart, minus the
-      // Flutter app shell. Riverpod isn't loaded here — every dependency is
-      // constructed directly so the isolate can run without a ProviderScope.
+      // Flutter app shell. Riverpod isn't loaded here, so the identity-bound
+      // half comes straight from the shared [IdentityGraph] factory; only
+      // the transports are background-specific.
       final keychain = KeychainManager();
-      storage = await _openStorage(keychain);
-
-      final identity = await storage.getIdentity();
-      if (identity == null) {
-        _log('background sync: no identity, skipping');
-        return BackgroundSyncOutcome.noIdentity;
-      }
-
-      final secretKey = await keychain.loadIdentitySecretKey();
-      if (secretKey == null) {
-        _log('background sync: identity present but no secret key, skipping');
-        return BackgroundSyncOutcome.noIdentity;
-      }
-
+      storage = await openEncryptedStorage(keychain, createKeyIfMissing: false);
       final crypto = await SodiumCryptoService.init();
 
-      final follows = await storage.getFollows();
-      final cache = FeedKeyCache()
-        ..put(identity.pubkey, identity.feedKey, identity.feedKeyEpoch);
-      for (final f in follows) {
-        cache.put(f.pubkey, f.feedKey, f.feedKeyEpoch);
-      }
-
-      final contentKey = PairwiseContentKeyService(
+      final graph = await IdentityGraph.load(
+        storage: storage,
         crypto: crypto,
-        cache: cache,
-        ownPubkey: identity.pubkey,
-        ownSecretKey: secretKey,
+        secretKeyLookup: keychain.loadIdentitySecretKey,
       );
+      if (graph == null) {
+        _log('background sync: no usable identity, skipping');
+        return BackgroundSyncOutcome.noIdentity;
+      }
 
       final mdns = MethodChannelMdnsService();
       final lan = LanNetworkService(mdns: mdns, httpClient: lanHttp);
@@ -132,9 +114,9 @@ class BackgroundSyncRunner {
 
       monitor = PeerReachabilityMonitor(
         mdns: mdns,
-        // MockTorService when allowTor is off or Tor failed to warm — the
-        // monitor reads `isReady` and skips Tor probes when false.
-        tor: tor ?? MockTorService(),
+        // DisabledTorService when allowTor is off or Tor failed to warm —
+        // the monitor reads `isReady` and skips Tor probes when false.
+        tor: tor ?? const DisabledTorService(),
         storage: storage,
         lanProbeClient: lanHttp,
         torProbeClient: () => torHttp,
@@ -152,20 +134,11 @@ class BackgroundSyncRunner {
       // PeerConnection.transport. `PeerConnectionFactory` only resolves
       // transports the monitor has validated, so the Tor backing is only
       // dialed when its probe came back reachable.
-      final SyncTransport transport = torLan != null
-          ? TransportRouter(lan: lan, tor: torLan)
-          : lan;
-
-      final engine = SyncEngine(
-        storage: storage,
-        contentKey: contentKey,
-        crypto: crypto,
-        transport: transport,
+      final engine = graph.buildSyncEngine(
+        transport: buildSyncTransport(lan: lan, tor: torLan),
         peerFactory: PeerConnectionFactory(monitor: monitor),
         reachabilityMonitor: monitor,
         clock: clock,
-        ownSecretKeyLookup: () async => secretKey,
-        feedKeyCache: cache,
       );
 
       final report = await engine.syncNow();
@@ -192,19 +165,6 @@ class BackgroundSyncRunner {
       // dropped — no explicit close API. DriftStorageService likewise has
       // no public close; the isolate exit handles both.
     }
-  }
-
-  static Future<DriftStorageService> _openStorage(
-    KeychainManager keychain,
-  ) async {
-    final dbKey = await keychain.read(KeychainManager.dbKeyName);
-    if (dbKey == null) {
-      throw StateError(
-        'background sync: no DB key in keychain — main app never ran',
-      );
-    }
-    final db = AppDatabase.encrypted(dbKey);
-    return DriftStorageService(db, const SystemClock());
   }
 
   static void _log(String msg) {

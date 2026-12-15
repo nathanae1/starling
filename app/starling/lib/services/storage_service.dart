@@ -6,7 +6,7 @@ import 'types.dart';
 /// Abstract interface for all persistent storage operations.
 ///
 /// Default implementation uses SQLCipher via Drift (Plan 02).
-/// Mock implementation uses in-memory maps.
+/// Tests use `MockStorageService` in `test/helpers/mocks/`.
 abstract class StorageService {
   // --- Identity ---
 
@@ -114,16 +114,28 @@ abstract class StorageService {
   /// Reactive [getEventsByRef].
   Stream<List<Event>> watchEventsByRef(String refId, {EventKind? kind});
 
-  /// Events the local server should hand out to peers asking for the
-  /// owner's content: own-authored events plus events from others whose
-  /// `ref` points to an own event (received comments/likes/deletes that
-  /// the owner re-distributes to other followers). Ordered DESC by
-  /// `created_at`. Used by `GET /events`.
-  Future<List<Event>> getOwnAndIncomingRefs(
+  /// The owner's servable set (STR-03): own events, plus third-party
+  /// comments on own events and those comments' deletes by their author.
+  /// Third-party likes are not re-distributed; chatroom kinds never appear.
+  /// Ordered `(createdAt DESC, id DESC)` with [getEvents]' keyset cursor
+  /// semantics. Backs `GET /events` and `GET /manifest?include_comments=1`.
+  Future<List<Event>> getServableEvents(
     String ownerPubkey, {
     int? since,
+    int? until,
+    String? untilId,
     int? limit,
   });
+
+  /// The servable subset of [ids], ordered `(createdAt ASC, id ASC)`.
+  /// Backs `POST /events/fetch`; non-servable ids are dropped.
+  Future<List<Event>> getServableEventsByIds(
+    String ownerPubkey,
+    List<String> ids,
+  );
+
+  /// Which of [ids] are stored locally.
+  Future<Set<String>> getExistingEventIds(Iterable<String> ids);
 
   /// Local-only flag: has the viewer bookmarked/saved this post?
   Future<bool> isEventSaved(String id);

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,11 +6,9 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../storage/keychain_manager.dart';
-
 import '../../providers/discovery_provider.dart';
 import '../../providers/follow_provider.dart';
-import '../../providers/identity_provider.dart';
+import '../../providers/identity_graph_provider.dart';
 import '../../providers/server_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../providers/sync_provider.dart';
@@ -24,7 +21,7 @@ import '../background/ios_background_handler.dart';
 import '../background/workmanager_dispatcher.dart';
 import '../follow_retry_pump.dart';
 import 'onion_publisher.dart';
-import '../signaling/ws_signaling_service.dart';
+import '../identity_graph.dart';
 import '../types.dart';
 import '../sync_pump.dart';
 
@@ -49,7 +46,12 @@ class LifecycleManager {
   FollowRetryPump? _retryPump;
   SyncPump? _syncPump;
   ProviderSubscription<AsyncValue<int?>>? _torPortSub;
-  ProviderSubscription<AsyncValue<Identity?>>? _identitySub;
+  ProviderSubscription<AsyncValue<IdentityGraph?>>? _graphSub;
+
+  /// The identity graph the identity-bound services were last started
+  /// against. Null until onboarding completes (or when the keychain secret
+  /// is missing). Drives [_startIdentityServices] on resume.
+  IdentityGraph? _boundGraph;
 
   /// Debounce window before [onPause] actually tears down Tor + the
   /// HTTP server + pumps. System overlays (camera permission, sheets,
@@ -109,11 +111,8 @@ class LifecycleManager {
     );
     unawaited(monitor.start());
 
-    _retryPump = FollowRetryPump(
-      followService: ref.read(followServiceProvider),
-      reachability: monitor,
-      clock: ref.read(clockProvider),
-    )..start();
+    // SyncController no-ops until the identity graph exists, so the pump
+    // can run from launch.
     _syncPump = SyncPump(
       runSync: () =>
           ref.read(syncControllerProvider.notifier).syncNow().then((_) {}),
@@ -124,37 +123,18 @@ class LifecycleManager {
     // can take 10–30s on cold start; LAN sync stays available throughout.
     unawaited(_ensureTorInit());
 
-    // Plan 11a: bring up the libp2p direct-connect tier. Cheap with the
-    // stub bridge (no-op); with the FFI-backed bridge it binds a UDP/QUIC
-    // listener and starts the swarm event loop. Background sync (Plan 14)
-    // skips this entirely — the swarm only runs while foregrounded.
-    unawaited(_ensureLibp2pListen());
-
-    // Plan 11d: pre-warm libp2p paths for libp2p-capable follows so the
-    // first sync (and Plan 16 voice) doesn't pay upgrade-dance latency
-    // on cold start. No-op when signaling isn't bound yet (first launch
-    // without identity); retried on every resume to cover onboarding-
-    // mid-session.
-    unawaited(_prewarmLibp2pUpgrades());
-
-    // Plan 11a #17a: own the SignalingService.onInboundConnection callback
-    // so the responder side of libp2p DCUtR upgrades can be dispatched.
-    //
-    // Plan 11c: bind the production `WsSignalingService` into the
-    // runtime-settable slot the moment identity + secret are available,
-    // then start the dispatcher. `main.dart` already does this at boot if
-    // identity exists; this path handles the mid-session onboarding case
-    // (boot identity=null → onboarding completes → identity arrives) that
-    // used to leave the slot empty forever, breaking signaling + libp2p
-    // prewarm for the rest of the session.
-    unawaited(_ensureSignalingAndDispatcher());
-    _identitySub = ref.listenManual<AsyncValue<Identity?>>(
-      identityControllerProvider,
+    // Identity-bound services (follow retry pump, libp2p swarm, signaling
+    // dispatcher, room manager, libp2p prewarm) start once the identity
+    // graph exists — immediately on a warm launch, or mid-session when
+    // onboarding completes. They read identity-bound providers, which
+    // throw before the graph is built.
+    _graphSub = ref.listenManual<AsyncValue<IdentityGraph?>>(
+      identityGraphProvider,
       (_, next) {
-        if (next is AsyncData && next.value != null) {
-          unawaited(_ensureSignalingAndDispatcher());
-        }
+        final graph = next.value;
+        if (graph != null) _onIdentityGraph(graph);
       },
+      fireImmediately: true,
     );
 
     // Plan 14 Phase B: register the Android WorkManager periodic sync.
@@ -195,8 +175,9 @@ class LifecycleManager {
     unawaited(ref.read(reconnectPusherProvider).stop());
     _torPortSub?.close();
     _torPortSub = null;
-    _identitySub?.close();
-    _identitySub = null;
+    _graphSub?.close();
+    _graphSub = null;
+    _boundGraph = null;
     _shutdownTimer?.cancel();
     _shutdownTimer = null;
     _pausedAt = null;
@@ -247,14 +228,7 @@ class LifecycleManager {
     final notifier = ref.read(httpServerControllerProvider.notifier);
     unawaited(notifier.restart());
     unawaited(_ensureTorInit());
-    unawaited(_ensureLibp2pListen());
-    // Plan 11c: bind production signaling before firing prewarm — the
-    // prewarm bails on `signalingService is! WsSignalingService`, so
-    // ordering matters when identity loaded mid-session and the start()
-    // call ran without it. Awaited so the prewarm below sees the bound
-    // service.
-    await _ensureSignalingAndDispatcher();
-    unawaited(_prewarmLibp2pUpgrades());
+    if (_boundGraph != null) _startIdentityServices();
     _syncPump?.start();
     ref.read(reconnectPusherProvider).start();
   }
@@ -327,14 +301,18 @@ class LifecycleManager {
   Future<void> _ensureLibp2pListen() {
     return _libp2pListenFuture ??= () async {
       try {
-        final libp2p = ref.read(libp2pServiceProvider);
-        final dir = await libp2pDataDirectory();
-        final seed = await _loadEd25519Seed();
-        if (seed == null) {
+        final graph = _boundGraph;
+        if (graph == null) {
           _log('libp2p.init skipped (no identity yet)');
           _libp2pListenFuture = null;
           return;
         }
+        final libp2p = ref.read(libp2pServiceProvider);
+        final dir = await libp2pDataDirectory();
+        // libsodium stores the secret as `seed || pubkey`; the first 32
+        // bytes are the seed the bridge derives its PeerId from. Copied so
+        // the zeroize below doesn't touch the graph's key.
+        final seed = Uint8List.fromList(graph.secretKey.sublist(0, 32));
         // init() is cheap with the stub (no-op); with the real bridge it
         // constructs the swarm. listen() actually binds UDP/QUIC. Zeroize
         // the seed buffer right after — the bridge owns its own copy.
@@ -386,12 +364,6 @@ class LifecycleManager {
     final libp2p = ref.read(libp2pServiceProvider);
     if (!libp2p.isReady) return;
 
-    final signaling = ref.read(signalingServiceProvider);
-    if (signaling is! WsSignalingService) {
-      _log('libp2p prewarm skipped: signaling not bound yet');
-      return;
-    }
-
     final storage = ref.read(storageServiceProvider);
     final upgrader = ref.read(libp2pUpgraderProvider);
     final factory = ref.read(peerConnectionFactoryProvider);
@@ -435,57 +407,40 @@ class LifecycleManager {
     );
   }
 
-  /// Pull the 32-byte Ed25519 seed from the keychain-stored expanded secret.
-  /// libsodium stores the secret as `seed || pubkey` (64 bytes); the first
-  /// 32 are the seed the libp2p bridge needs to derive its PeerId. Returns
-  /// null before onboarding has completed.
-  Future<Uint8List?> _loadEd25519Seed() async {
-    final secret = await _loadFullSecretKey();
-    if (secret == null || secret.length < 32) return null;
-    return Uint8List.fromList(secret.sublist(0, 32));
+  /// A new identity graph arrived (warm launch, or onboarding completed
+  /// mid-session). Rebuilds the follow retry pump against the new graph's
+  /// follow service, then starts the rest of the identity-bound services.
+  void _onIdentityGraph(IdentityGraph graph) {
+    if (identical(_boundGraph, graph)) return;
+    _boundGraph = graph;
+    _log('identity graph bound pubkey=${graph.identity.pubkey}');
+    unawaited(_retryPump?.stop());
+    _retryPump = FollowRetryPump(
+      followService: ref.read(followServiceProvider),
+      reachability: ref.read(peerReachabilityMonitorProvider),
+      clock: ref.read(clockProvider),
+    )..start();
+    _startIdentityServices();
   }
 
-  /// Full 64-byte Ed25519 secret (seed || pubkey) from the keychain.
-  /// [WsSignalingService.localSecretKey] needs the expanded form to sign
-  /// the WebSocket auth header.
-  Future<Uint8List?> _loadFullSecretKey() async {
-    final keychain = KeychainManager();
-    final encoded = await keychain.read(KeychainManager.identitySecretKeyName);
-    if (encoded == null) return null;
-    return Uint8List.fromList(base64Decode(encoded));
-  }
-
-  /// Plan 11c: install [WsSignalingService] into the production slot
-  /// (idempotent — set-once-then-keep), then start the dispatcher.
-  /// Replaces the previous "bind only at boot if identity exists" pattern
-  /// in `main.dart`: that left the slot empty when the user onboarded in
-  /// the same session, after which `libp2p prewarm skipped: signaling not
-  /// bound yet` kept firing for the rest of the session.
-  Future<void> _ensureSignalingAndDispatcher() async {
-    if (ref.read(productionSignalingProvider) == null) {
-      final storage = ref.read(storageServiceProvider);
-      final identity = await storage.getIdentity();
-      if (identity == null) return;
-      final secretKey = await _loadFullSecretKey();
-      if (secretKey == null || secretKey.length != 64) return;
-      final svc = WsSignalingService(
-        crypto: ref.read(cryptoServiceProvider),
-        peerFactory: (pubkey) =>
-            ref.read(peerConnectionFactoryProvider).resolve(pubkey),
-        localPubkey: identity.pubkey,
-        localSecretKey: secretKey,
-      );
-      ref.read(productionSignalingProvider.notifier).set(svc);
-      _log('signaling: bound production WsSignalingService');
+  /// Idempotent: the listen future is memoized and the dispatcher and room
+  /// manager guard their own `start()`. Called on bind and on every resume.
+  void _startIdentityServices() {
+    // Plan 11a: bring up the libp2p direct-connect tier. Cheap with the
+    // stub bridge (no-op); with the FFI-backed bridge it binds a UDP/QUIC
+    // listener and starts the swarm event loop. Background sync (Plan 14)
+    // skips this entirely — the swarm only runs while foregrounded.
+    unawaited(_ensureLibp2pListen());
+    // Plan 11a #17a: own the SignalingService.onInboundConnection callback
+    // so the responder side of libp2p DCUtR upgrades can be dispatched.
+    ref.read(signalingDispatcherProvider).start();
+    if (kVoiceEnabled) {
+      // Plan 16: listen for inbound room invites whenever foregrounded.
+      ref.read(roomManagerProvider).start();
     }
-    final signaling = ref.read(signalingServiceProvider);
-    if (signaling is WsSignalingService) {
-      ref.read(signalingDispatcherProvider).start();
-      if (kVoiceEnabled) {
-        // Plan 16: listen for inbound room invites whenever foregrounded.
-        ref.read(roomManagerProvider).start();
-      }
-    }
+    // Plan 11d: pre-warm libp2p paths for libp2p-capable follows so the
+    // first sync (and Plan 16 voice) doesn't pay upgrade-dance latency.
+    unawaited(_prewarmLibp2pUpgrades());
   }
 
   Future<void> _ensureTorInit() {

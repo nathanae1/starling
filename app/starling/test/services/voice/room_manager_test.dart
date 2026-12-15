@@ -7,11 +7,11 @@ import 'package:starling/models/signaling_message.dart';
 import 'package:starling/models/voice_room.dart';
 import 'package:starling/services/clock.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_crypto_service.dart';
-import 'package:starling/services/mocks/mock_signaling_service.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
-import 'package:starling/services/mocks/mock_voice_service.dart';
+import '../../helpers/mocks/mock_clock.dart';
+import '../../helpers/mocks/mock_crypto_service.dart';
+import '../../helpers/mocks/mock_signaling_service.dart';
+import '../../helpers/mocks/mock_storage_service.dart';
+import '../../helpers/mocks/mock_voice_service.dart';
 import 'package:starling/services/signaling/signaling_dispatcher.dart';
 import 'package:starling/services/voice/room_manager.dart';
 import 'package:starling/services/voice/room_signaling.dart';
@@ -566,86 +566,96 @@ void main() {
       expect(bEnds, [RoomEndReason.closedByCreator]);
     });
 
-    test('caller + roster names resolve from LOCAL profiles, never the wire',
-        () async {
-      // B knows A as "Alex" (synced profile); A knows B as "Bob".
-      await b.seedProfile(pkA, 'Alex');
-      await a.seedProfile(pkB, 'Bob');
+    test(
+      'caller + roster names resolve from LOCAL profiles, never the wire',
+      () async {
+        // B knows A as "Alex" (synced profile); A knows B as "Bob".
+        await b.seedProfile(pkA, 'Alex');
+        await a.seedProfile(pkB, 'Bob');
 
-      final bInvites = <VoiceRoom>[];
-      b.manager.incomingInvites.listen(bInvites.add);
+        final bInvites = <VoiceRoom>[];
+        b.manager.incomingInvites.listen(bInvites.add);
 
-      final room = await a.manager.createRoom(
-        name: 'Chat',
-        inviteePubkeys: [pkB],
-      );
-      await _pump();
+        final room = await a.manager.createRoom(
+          name: 'Chat',
+          inviteePubkeys: [pkB],
+        );
+        await _pump();
 
-      // The ringing sheet gets a name, not 8 hex chars of pubkey.
-      expect(bInvites.single.creatorDisplayName, 'Alex');
+        // The ringing sheet gets a name, not 8 hex chars of pubkey.
+        expect(bInvites.single.creatorDisplayName, 'Alex');
 
-      // A's roster carries B's local name for the tiles.
-      expect(a.participant(pkB).displayName, 'Bob');
+        // A's roster carries B's local name for the tiles.
+        expect(a.participant(pkB).displayName, 'Bob');
 
-      await b.manager.acceptInvite(room.id);
-      await _pump();
-      expect(b.participant(pkA).displayName, 'Alex');
-    });
+        await b.manager.acceptInvite(room.id);
+        await _pump();
+        expect(b.participant(pkA).displayName, 'Alex');
+      },
+    );
 
-    test('expired invite records a Missed history row on the invitee',
-        () async {
-      final room = await a.manager.createRoom(
-        name: 'Chat',
-        inviteePubkeys: [pkB],
-      );
-      await _pump();
+    test(
+      'expired invite records a Missed history row on the invitee',
+      () async {
+        final room = await a.manager.createRoom(
+          name: 'Chat',
+          inviteePubkeys: [pkB],
+        );
+        await _pump();
 
-      await b.manager.expireInvite(room.id);
-      final rows = await b.storage.getRecentVoiceRooms();
-      expect(rows.single.missed, isTrue);
-      expect(rows.single.creatorPubkey, pkA);
-    });
+        await b.manager.expireInvite(room.id);
+        final rows = await b.storage.getRecentVoiceRooms();
+        expect(rows.single.missed, isTrue);
+        expect(rows.single.creatorPubkey, pkA);
+      },
+    );
 
-    test('creator hanging up an unanswered ring records a Missed row',
-        () async {
-      await a.manager.createRoom(name: 'Chat', inviteePubkeys: [pkB]);
-      await _pump();
+    test(
+      'creator hanging up an unanswered ring records a Missed row',
+      () async {
+        await a.manager.createRoom(name: 'Chat', inviteePubkeys: [pkB]);
+        await _pump();
 
-      await a.manager.closeRoom();
-      await _pump();
+        await a.manager.closeRoom();
+        await _pump();
 
-      final rows = await b.storage.getRecentVoiceRooms();
-      expect(rows.single.missed, isTrue);
-    });
+        final rows = await b.storage.getRecentVoiceRooms();
+        expect(rows.single.missed, isTrue);
+      },
+    );
 
-    test('mute state rides roomAccept — a joiner sees pre-existing mutes',
-        () async {
-      final room = await a.manager.createRoom(
-        name: 'Chat',
-        inviteePubkeys: [pkB],
-      );
-      await _pump();
-      // A mutes BEFORE B joins: the muteStatus broadcast reaches nobody, so
-      // only the accept-reply payload can carry it.
-      await a.manager.setMuted(true);
+    test(
+      'mute state rides roomAccept — a joiner sees pre-existing mutes',
+      () async {
+        final room = await a.manager.createRoom(
+          name: 'Chat',
+          inviteePubkeys: [pkB],
+        );
+        await _pump();
+        // A mutes BEFORE B joins: the muteStatus broadcast reaches nobody, so
+        // only the accept-reply payload can carry it.
+        await a.manager.setMuted(true);
 
-      await b.manager.acceptInvite(room.id);
-      await _pump();
+        await b.manager.acceptInvite(room.id);
+        await _pump();
 
-      expect(b.participant(pkA).isMuted, isTrue);
-    });
+        expect(b.participant(pkA).isMuted, isTrue);
+      },
+    );
 
-    test("the engine's reserved self level lights the local tile only",
-        () async {
-      await a.manager.createRoom(name: 'Chat', inviteePubkeys: [pkB]);
-      await _pump();
+    test(
+      "the engine's reserved self level lights the local tile only",
+      () async {
+        await a.manager.createRoom(name: 'Chat', inviteePubkeys: [pkB]);
+        await _pump();
 
-      a.voice.emitAudioLevels(const {kSelfAudioLevelKey: 0.5});
-      await _pump();
+        a.voice.emitAudioLevels(const {kSelfAudioLevelKey: 0.5});
+        await _pump();
 
-      expect(a.participant(pkA).isSpeaking, isTrue);
-      expect(a.participant(pkB).isSpeaking, isFalse);
-    });
+        expect(a.participant(pkA).isSpeaking, isTrue);
+        expect(a.participant(pkB).isSpeaking, isFalse);
+      },
+    );
 
     test('creator close emits closedByCreator to the joined peer', () async {
       final room = await a.manager.createRoom(

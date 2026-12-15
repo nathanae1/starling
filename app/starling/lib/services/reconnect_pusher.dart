@@ -7,6 +7,7 @@ import '../models/protocol_version.dart';
 import '../sync/peer_reachability_monitor.dart';
 import '../sync/sync_engine.dart';
 import 'clock.dart';
+import 'plaintext_event_remediation.dart';
 import 'storage_service.dart';
 
 /// Watches `PeerReachabilityMonitor` for accepted-follower reachability
@@ -131,7 +132,7 @@ class ReconnectPusher {
     final since = now - window.inSeconds;
     final List<Event> events;
     try {
-      events = await _storage.getOwnAndIncomingRefs(
+      events = await _storage.getServableEvents(
         ownPubkey,
         since: since,
         limit: maxEvents,
@@ -148,6 +149,8 @@ class ReconnectPusher {
       if (ev.pubkey != ownPubkey) continue;
       final bytes = await _storage.getEncryptedPayload(ev.id);
       if (bytes == null) continue;
+      // Never re-push pre-STR-02 mock plaintext (see PlaintextEventRemediation).
+      if (isMockEncryptedPayload(bytes)) continue;
       items.add(EnvelopeItem(type: 'event', payload: bytes));
     }
     if (items.isEmpty) return null;

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,27 +8,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'providers/deep_link_provider.dart';
+import 'providers/identity_graph_provider.dart';
 import 'providers/identity_provider.dart';
 import 'providers/service_providers.dart';
-import 'providers/sync_provider.dart';
 import 'router.dart';
 import 'screens/friends/confirm_relay_pairing_sheet.dart';
 import 'screens/friends/confirm_request_sheet.dart';
-import 'services/clock.dart';
-import 'services/content_key_service.dart';
-import 'services/crypto/crockford_base32.dart';
-import 'services/crypto/key_cache.dart';
-import 'services/crypto/pairwise_content_key_service.dart';
 import 'services/crypto/sodium_crypto_service.dart';
 import 'services/follow_service.dart';
 import 'services/lifecycle/lifecycle_manager.dart';
 import 'services/mdns_service.dart';
-import 'services/signaling/ws_signaling_service.dart';
-import 'services/storage/database.dart';
-import 'services/storage/drift_storage_service.dart';
 import 'services/storage/keychain_manager.dart';
+import 'services/storage/open_storage.dart';
 import 'services/storage/retention.dart';
+import 'services/storage_service.dart';
 import 'services/tor/arti_tor_service.dart';
+import 'services/tor/disabled_tor_service.dart';
 import 'theme/starling_theme.dart';
 import 'utils/connection_card_parser.dart';
 import 'utils/debug_log.dart';
@@ -38,188 +32,46 @@ import 'widgets/sheet.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final keychain = KeychainManager();
-  final storage = await _initStorageService(keychain);
+  final storage = await openEncryptedStorage(
+    KeychainManager(),
+    createKeyIfMissing: true,
+  );
   final crypto = await SodiumCryptoService.init();
 
-  final mdns = MethodChannelMdnsService();
-  final torService = _shouldUseRealTor() ? ArtiTorService() : null;
+  // The only composition root. Platform leaves are overridden here;
+  // everything identity-bound derives from `identityGraphProvider`, which
+  // builds once identity exists — at launch or mid-session after
+  // onboarding.
+  final container = ProviderContainer(
+    overrides: [
+      storageServiceProvider.overrideWithValue(storage),
+      cryptoServiceProvider.overrideWithValue(crypto),
+      mdnsServiceProvider.overrideWithValue(MethodChannelMdnsService()),
+      torServiceProvider.overrideWithValue(
+        _shouldUseRealTor() ? ArtiTorService() : const DisabledTorService(),
+      ),
+    ],
+  );
 
-  final overrides = [
-    storageServiceProvider.overrideWithValue(storage),
-    cryptoServiceProvider.overrideWithValue(crypto),
-    mdnsServiceProvider.overrideWithValue(mdns),
-    if (torService != null) torServiceProvider.overrideWithValue(torService),
-  ];
-
-  // If identity already exists at launch, hydrate the feed-key cache and
-  // wire the real PairwiseContentKeyService. Without identity (pre-onboarding
-  // or restore-in-progress) we stay on MockContentKeyService — nothing in
-  // Plan 04's scope actually invokes it, and the first launch after
-  // onboarding will wire it up.
-  final identity = await storage.getIdentity();
-  if (identity == null) {
-    debugLog(
-      'starling.keys',
-      'boot identity=null (pre-onboarding or restore-in-progress)',
-    );
-  } else {
-    debugLog(
-      'starling.keys',
-      'boot identity pubkey=${identity.pubkey} '
-          'feedKeyFp=${shortFingerprint(identity.feedKey)} '
-          'epoch=${identity.feedKeyEpoch} '
-          'msgSeq=${identity.msgSeqCounter}',
-    );
-  }
-  if (identity != null) {
-    final secretKey = await keychain.loadIdentitySecretKey();
-    if (secretKey == null) {
-      debugLog(
-        'starling.keys',
-        'WARNING boot secret_key=null but identity row present — '
-            'PairwiseContentKeyService will NOT be wired (signing/decrypt broken)',
-      );
-    } else {
-      debugLog(
-        'starling.keys',
-        'boot secret_key loaded len=${secretKey.length} '
-            'fp=${shortFingerprint(secretKey)}',
-      );
-      // libsodium Ed25519: 64-byte secret key carries the 32-byte public
-      // key in its trailing half. Compare against the DB-stored pubkey to
-      // surface the silent-mismatch failure mode (rebuild bumped one store
-      // but not the other).
-      if (secretKey.length == 64) {
-        final derivedPub = Uint8List.sublistView(secretKey, 32, 64);
-        final derivedPubEnc = _crockfordSafe(derivedPub);
-        if (derivedPubEnc != identity.pubkey) {
-          debugLog(
-            'starling.keys',
-            'WARNING pubkey MISMATCH: '
-                'identity.pubkey=${identity.pubkey} '
-                'derivedFromSecret=$derivedPubEnc — '
-                'keychain secret was regenerated independently of DB identity',
-          );
-        } else {
-          debugLog(
-            'starling.keys',
-            'boot pubkey match OK (keychain secret ↔ DB identity)',
-          );
-        }
-      } else {
-        debugLog(
-          'starling.keys',
-          'WARNING boot secret_key unexpected len=${secretKey.length} '
-              '(expected 64 for Ed25519)',
-        );
-      }
-
-      final follows = await storage.getFollows();
-      final cache = FeedKeyCache()
-        ..put(identity.pubkey, identity.feedKey, identity.feedKeyEpoch);
-      for (final f in follows) {
-        cache.put(f.pubkey, f.feedKey, f.feedKeyEpoch);
-      }
-      debugLog(
-        'starling.keys',
-        'boot FeedKeyCache hydrated entries=${follows.length + 1}',
-      );
-      if (kDebugMode) {
-        final preview = follows.take(20);
-        for (final f in preview) {
-          debugLog(
-            'starling.keys',
-            'boot follow pubkey=${f.pubkey} '
-                'feedKeyFp=${shortFingerprint(f.feedKey)} '
-                'epoch=${f.feedKeyEpoch} '
-                'lastDecryptFailureAt=${f.lastDecryptFailureAt}',
-          );
-        }
-        if (follows.length > 20) {
-          debugLog(
-            'starling.keys',
-            'boot follow … (+${follows.length - 20} more)',
-          );
-        }
-      }
-      final contentKey = PairwiseContentKeyService(
-        crypto: crypto,
-        cache: cache,
-        ownPubkey: identity.pubkey,
-        ownSecretKey: secretKey,
-      );
-      overrides.add(
-        contentKeyServiceProvider.overrideWithValue(
-          contentKey as ContentKeyService,
-        ),
-      );
-      // KeyRotationService (Plan 13) and PairwiseContentKeyService both
-      // read from this single cache instance — rotations must update the
-      // same cache the publish path reads from.
-      overrides.add(feedKeyCacheProvider.overrideWithValue(cache));
-
-      // Run retention once per launch — fire-and-forget. The DB is already
-      // open and encrypted by the time we get here.
-      unawaited(_runRetention(storage));
-
-      // Plan 11c: build the container first, then construct the
-      // production WsSignalingService against the already-built
-      // container and install it in the runtime-settable production slot.
-      // This replaces the previous `late ProviderContainer` closure
-      // pattern — see `productionSignalingProvider` in
-      // `lib/providers/service_providers.dart`.
-      final container = ProviderContainer(overrides: overrides);
-      final wsSignaling = WsSignalingService(
-        crypto: crypto,
-        peerFactory: (pubkey) =>
-            container.read(peerConnectionFactoryProvider).resolve(pubkey),
-        localPubkey: identity.pubkey,
-        localSecretKey: secretKey,
-      );
-      container.read(productionSignalingProvider.notifier).set(wsSignaling);
-
-      runApp(
-        UncontrolledProviderScope(
-          container: container,
-          child: const StarlingApp(),
-        ),
-      );
-      return;
-    }
+  // Warm the graph before the first frame so the router sees a settled
+  // state. Null (pre-onboarding) is fine; a load failure is logged and
+  // the router falls back to onboarding.
+  try {
+    await container.read(identityGraphProvider.future);
+  } catch (e, st) {
+    debugLog('starling.keys', 'identity graph load failed: $e\n$st');
   }
 
-  // No identity (or no secret key) — leave the mock signaling binding in
-  // place. Retention still runs.
+  // Run retention once per launch — fire-and-forget. The DB is already
+  // open and encrypted by the time we get here.
   unawaited(_runRetention(storage));
 
-  runApp(ProviderScope(overrides: overrides, child: const StarlingApp()));
+  runApp(
+    UncontrolledProviderScope(container: container, child: const StarlingApp()),
+  );
 }
 
-Future<DriftStorageService> _initStorageService(
-  KeychainManager keychain,
-) async {
-  var dbKey = await keychain.read(KeychainManager.dbKeyName);
-  if (dbKey == null) {
-    final random = Random.secure();
-    final keyBytes = List<int>.generate(32, (_) => random.nextInt(256));
-    dbKey = keyBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    await keychain.write(KeychainManager.dbKeyName, dbKey);
-  }
-
-  final db = AppDatabase.encrypted(dbKey);
-  return DriftStorageService(db, const SystemClock());
-}
-
-String _crockfordSafe(Uint8List bytes) {
-  try {
-    return crockfordBase32Encode(bytes);
-  } catch (e) {
-    return 'encode_failed:$e';
-  }
-}
-
-Future<void> _runRetention(DriftStorageService storage) async {
+Future<void> _runRetention(StorageService storage) async {
   try {
     final supportDir = await getApplicationSupportDirectory();
     final retention = RetentionService(storage: storage, mediaRoot: supportDir);
@@ -235,8 +87,7 @@ Future<void> _runRetention(DriftStorageService storage) async {
 
 /// Real Tor only on iOS/Android — those are the only platforms the
 /// `arti_bridge` Rust crate is cross-compiled for in Plan 11. Desktop
-/// `flutter test` and `flutter run` on macOS keep the [MockTorService]
-/// default from `service_providers.dart`.
+/// `flutter run` on macOS gets [DisabledTorService] and stays LAN-only.
 bool _shouldUseRealTor() {
   if (kIsWeb) return false;
   return Platform.isIOS || Platform.isAndroid;

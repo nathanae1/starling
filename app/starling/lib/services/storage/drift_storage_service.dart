@@ -187,18 +187,35 @@ class DriftStorageService implements StorageService {
       .map((rows) => rows.map(eventFromRow).toList());
 
   @override
-  Future<List<Event>> getOwnAndIncomingRefs(
+  Future<List<Event>> getServableEvents(
     String ownerPubkey, {
     int? since,
+    int? until,
+    String? untilId,
     int? limit,
   }) async {
-    final rows = await _db.eventsDao.getOwnAndIncomingRefs(
+    final rows = await _db.eventsDao.getServableEvents(
       ownerPubkey,
       since: since,
+      until: until,
+      untilId: untilId,
       limit: limit,
     );
     return rows.map(eventFromRow).toList();
   }
+
+  @override
+  Future<List<Event>> getServableEventsByIds(
+    String ownerPubkey,
+    List<String> ids,
+  ) async {
+    final rows = await _db.eventsDao.getServableEventsByIds(ownerPubkey, ids);
+    return rows.map(eventFromRow).toList();
+  }
+
+  @override
+  Future<Set<String>> getExistingEventIds(Iterable<String> ids) =>
+      _db.eventsDao.getExistingEventIds(ids);
 
   @override
   Future<bool> isEventSaved(String id) => _db.eventsDao.isEventSaved(id);
@@ -479,9 +496,7 @@ class DriftStorageService implements StorageService {
   Stream<List<VoiceRoom>> watchRecentVoiceRooms({int limit = 10}) =>
       _db.voiceRoomsDao.watchRecentRooms(limit).asyncMap(_withParticipants);
 
-  Future<List<VoiceRoom>> _withParticipants(
-    List<VoiceRoomEntry> rooms,
-  ) async {
+  Future<List<VoiceRoom>> _withParticipants(List<VoiceRoomEntry> rooms) async {
     final out = <VoiceRoom>[];
     for (final r in rooms) {
       final parts = await _db.voiceRoomsDao.participantsFor(r.id);

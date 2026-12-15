@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:starling/providers/publish_activity_provider.dart';
+import '../helpers/test_overrides.dart';
 
 void main() {
   test('begin/end tracks overlapping publishes as a counter', () {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
 
     expect(container.read(publishActivityProvider), 0);

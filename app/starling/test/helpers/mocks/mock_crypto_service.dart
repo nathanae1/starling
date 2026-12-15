@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../crypto_service.dart';
-import '../types.dart';
+import 'package:starling/services/crypto_service.dart';
+import 'package:starling/services/types.dart';
 
 /// In-memory mock CryptoService for testing without native FFI.
 /// Uses deterministic values — no real cryptography.

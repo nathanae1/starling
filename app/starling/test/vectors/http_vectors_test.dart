@@ -18,7 +18,9 @@ import 'package:http/testing.dart';
 import 'package:starling/models/models.dart';
 import 'package:starling/services/crypto/sodium_crypto_service.dart';
 import 'package:starling/services/crypto_service.dart';
-import 'package:starling/services/mocks/mock_storage_service.dart';
+import '../helpers/mocks/mock_mdns_service.dart';
+import '../helpers/mocks/mock_storage_service.dart';
+import 'package:starling/services/lan_network_service.dart';
 import 'package:starling/services/relay_push_coordinator.dart';
 import 'package:starling/services/relay_push_service.dart';
 import 'package:starling/services/crypto/crockford_base32.dart';
@@ -68,24 +70,60 @@ void main() {
   /// The captured request must match the endpoint's pinned method + path,
   /// carry every pinned auth header (when auth: true), and use only
   /// pinned query-param names.
-  void expectContract(http.Request req, Map<String, dynamic> e,
-      {String? hash}) {
+  void expectContract(
+    http.Request req,
+    Map<String, dynamic> e, {
+    String? hash,
+  }) {
     expect(req.method, e['method']);
     var path = e['path'] as String;
     if (hash != null) path = path.replaceAll('{hash}', hash);
     expect(req.url.path, path);
     if (e['auth'] as bool) {
       for (final h in authHeaders) {
-        expect(req.headers.keys.map((k) => k.toLowerCase()), contains(h),
-            reason: 'auth header $h');
+        expect(
+          req.headers.keys.map((k) => k.toLowerCase()),
+          contains(h),
+          reason: 'auth header $h',
+        );
       }
     }
     final allowed = ((e['query'] as List?) ?? const []).cast<String>();
     for (final key in req.url.queryParameters.keys) {
-      expect(allowed, contains(key),
-          reason: 'query param $key not pinned for ${e['path']}');
+      expect(
+        allowed,
+        contains(key),
+        reason: 'query param $key not pinned for ${e['path']}',
+      );
     }
   }
+
+  test('LanNetworkService.fetchEventsByIds drives the pinned events_fetch '
+      'contract (STR-03)', () async {
+    late http.Request captured;
+    final client = MockClient((req) async {
+      captured = req;
+      return http.Response.bytes(
+        Uint8List.fromList(
+          cbor.encode(<String, dynamic>{
+            'version': '2026-03-24',
+            'items': <dynamic>[],
+          }),
+        ),
+        200,
+      );
+    });
+    final lan = LanNetworkService(mdns: MockMdnsService(), httpClient: client);
+    await lan.fetchEventsByIds(
+      const PeerConnection(
+        pubkey: 'relay',
+        baseUrl: 'http://relay.onion',
+        transport: PeerTransport.relay,
+      ),
+      ['a'],
+    );
+    expectContract(captured, ep('events_fetch'));
+  });
 
   test('RelayPushService drives the pinned owner-write contracts', () async {
     final captured = <http.Request>[];
@@ -108,9 +146,10 @@ void main() {
       if (path == '/media-manifest') {
         return http.Response.bytes(
           Uint8List.fromList(
-            cbor.encode(
-              <String, dynamic>{'hashes': <String>[], 'has_older': false},
-            ),
+            cbor.encode(<String, dynamic>{
+              'hashes': <String>[],
+              'has_older': false,
+            }),
           ),
           200,
         );
@@ -180,77 +219,80 @@ void main() {
     expectContract(captured[5], ep('unpair'));
   });
 
-  test('RelayPushCoordinator walks /manifest with the pinned cursor names',
-      () async {
-    final e = ep('manifest');
-    final storage = MockStorageService();
-    await storage.setPairedRelay(
-      relayId: 'r1',
-      relayOnion: 'relay.onion:80',
-      pairedAt: 1,
-    );
-    final pubkey = crockfordBase32Encode(ownerPk);
-
-    final manifestGets = <http.Request>[];
-    final client = MockClient((req) async {
-      if (req.url.path != '/manifest') return http.Response('nope', 404);
-      manifestGets.add(req);
-      final first = manifestGets.length == 1;
-      return http.Response.bytes(
-        Uint8List.fromList(
-          cbor.encode(<String, dynamic>{
-            'pubkey': pubkey,
-            'events': [
-              if (first)
-                <String, dynamic>{'id': 'evtB', 'created_at': 200}
-              else
-                <String, dynamic>{'id': 'evtA', 'created_at': 100},
-            ],
-            'has_older': first,
-          }),
-        ),
-        200,
+  test(
+    'RelayPushCoordinator walks /manifest with the pinned cursor names',
+    () async {
+      final e = ep('manifest');
+      final storage = MockStorageService();
+      await storage.setPairedRelay(
+        relayId: 'r1',
+        relayOnion: 'relay.onion:80',
+        pairedAt: 1,
       );
-    });
-    final coordinator = RelayPushCoordinator(
-      pushService: RelayPushService(
-        crypto: crypto,
-        httpClient: MockClient(
-          (req) async => http.Response.bytes(
-            Uint8List.fromList(
-              cbor.encode(
-                <String, dynamic>{'hashes': <String>[], 'has_older': false},
+      final pubkey = crockfordBase32Encode(ownerPk);
+
+      final manifestGets = <http.Request>[];
+      final client = MockClient((req) async {
+        if (req.url.path != '/manifest') return http.Response('nope', 404);
+        manifestGets.add(req);
+        final first = manifestGets.length == 1;
+        return http.Response.bytes(
+          Uint8List.fromList(
+            cbor.encode(<String, dynamic>{
+              'pubkey': pubkey,
+              'events': [
+                if (first)
+                  <String, dynamic>{'id': 'evtB', 'created_at': 200}
+                else
+                  <String, dynamic>{'id': 'evtA', 'created_at': 100},
+              ],
+              'has_older': first,
+            }),
+          ),
+          200,
+        );
+      });
+      final coordinator = RelayPushCoordinator(
+        pushService: RelayPushService(
+          crypto: crypto,
+          httpClient: MockClient(
+            (req) async => http.Response.bytes(
+              Uint8List.fromList(
+                cbor.encode(<String, dynamic>{
+                  'hashes': <String>[],
+                  'has_older': false,
+                }),
               ),
+              req.url.path == '/media-manifest' ? 200 : 202,
             ),
-            req.url.path == '/media-manifest' ? 200 : 202,
           ),
         ),
-      ),
-      storage: storage,
-      relayClient: client,
-      identityLookup: () async => Identity(
-        pubkey: pubkey,
-        feedKey: Uint8List(32),
-        feedKeyEpoch: 0,
-        createdAt: 1,
-      ),
-      ownSecretKeyLookup: () async => ownerSk,
-      mediaBytesLookup: (hash) async => null,
-    );
+        storage: storage,
+        relayClient: client,
+        identityLookup: () async => Identity(
+          pubkey: pubkey,
+          feedKey: Uint8List(32),
+          feedKeyEpoch: 0,
+          createdAt: 1,
+        ),
+        ownSecretKeyLookup: () async => ownerSk,
+        mediaBytesLookup: (hash) async => null,
+      );
 
-    await coordinator.reconcile();
-    await storage.dispose();
+      await coordinator.reconcile();
+      await storage.dispose();
 
-    expect(manifestGets, hasLength(2));
-    for (final req in manifestGets) {
-      expectContract(req, e);
-    }
-    // The second page rides the pinned keyset-cursor names.
-    expect(
-      manifestGets[1].url.queryParameters.keys.toSet(),
-      {'until', 'until_id'},
-    );
-  });
+      expect(manifestGets, hasLength(2));
+      for (final req in manifestGets) {
+        expectContract(req, e);
+      }
+      // The second page rides the pinned keyset-cursor names.
+      expect(manifestGets[1].url.queryParameters.keys.toSet(), {
+        'until',
+        'until_id',
+      });
+    },
+  );
 
   test('follower /events fetch uses only pinned query names', () async {
     final e = ep('events_get');

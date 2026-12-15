@@ -97,6 +97,12 @@ class LanNetworkService implements NetworkService, SyncTransport {
         query['ack_sig'] = hexEncodeAckSig(ackSig);
       }
     }
+    // STR-03: have the owner's device list the comments it re-distributes
+    // so the id-targeted fetch can pull them. A relay stores only the
+    // owner's own events, so there's nothing extra to ask it for.
+    if (connection.transport != PeerTransport.relay) {
+      query['include_comments'] = '1';
+    }
     final uri = Uri.parse(
       '${connection.baseUrl}/manifest',
     ).replace(queryParameters: query.isEmpty ? null : query);
@@ -171,6 +177,35 @@ class LanNetworkService implements NetworkService, SyncTransport {
     if (res.statusCode != 200) {
       throw NetworkException(
         'events fetch failed: ${res.statusCode}',
+        connection.pubkey,
+        statusCode: res.statusCode,
+      );
+    }
+    return Envelope.fromBytes(res.bodyBytes);
+  }
+
+  /// `POST /events/fetch` — exactly [ids] (≤ `kMaxFetchIds`). A peer that
+  /// predates the route answers 404/405, surfaced as
+  /// [FetchByIdsUnsupportedException] so the engine can fall back to the
+  /// `since` window.
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection connection,
+    List<String> ids,
+  ) async {
+    final res = await _http
+        .post(
+          Uri.parse('${connection.baseUrl}/events/fetch'),
+          headers: const {'content-type': 'application/cbor'},
+          body: cbor.encode(<String, dynamic>{'ids': ids}),
+        )
+        .timeout(_timeout);
+    if (res.statusCode == 404 || res.statusCode == 405) {
+      throw FetchByIdsUnsupportedException(connection.pubkey);
+    }
+    if (res.statusCode != 200) {
+      throw NetworkException(
+        'events fetch-by-ids failed: ${res.statusCode}',
         connection.pubkey,
         statusCode: res.statusCode,
       );
@@ -282,4 +317,17 @@ class NetworkException implements Exception {
 
   @override
   String toString() => 'NetworkException($peerPubkey): $message';
+}
+
+/// The peer doesn't speak the id-targeted events fetch (`POST /events/fetch`
+/// / `/starling/sync/events-fetch/1`) — it predates STR-03. Callers fall
+/// back to the legacy `since`-window fetch.
+class FetchByIdsUnsupportedException implements Exception {
+  const FetchByIdsUnsupportedException(this.peerPubkey);
+  final String peerPubkey;
+
+  @override
+  String toString() =>
+      'FetchByIdsUnsupportedException($peerPubkey): peer predates '
+      'id-targeted events fetch';
 }

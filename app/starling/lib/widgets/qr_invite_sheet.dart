@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/follow_provider.dart';
 import '../providers/identity_provider.dart';
+import '../screens/friends/paste_invite_sheet.dart';
 import '../providers/voice_provider.dart';
 import '../services/voice/room_manager.dart';
 import '../theme/starling_theme.dart';
@@ -152,6 +155,16 @@ class _QrInviteSheetState extends ConsumerState<QrInviteSheet> {
           onPressed: () {
             Navigator.of(context).pop();
             context.push('/friends/scan');
+          },
+        ),
+        GhostButton(
+          label: 'Paste an invite link',
+          onPressed: () {
+            // The paste flow outlives this sheet — hand it the navigator's
+            // own context, which survives the pop.
+            final navigator = Navigator.of(context);
+            navigator.pop();
+            unawaited(showPasteInviteFlow(navigator.context));
           },
         ),
       ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../services/crypto/crockford_base32.dart';
 import '../services/storage/keychain_manager.dart';
 import '../services/types.dart';
+import 'identity_graph_provider.dart';
 import 'identity_provider.dart';
 import 'own_profile_provider.dart';
 import 'profile_provider.dart';
@@ -72,33 +74,53 @@ class OnboardingController extends _$OnboardingController {
     );
     await storage.saveIdentity(identity);
 
-    // Persist the collected name + optional avatar as the first kind=2
-    // profile event so the owner's profile isn't empty. publishProfile reads
-    // the just-saved identity via storage. (On first run the content-key
-    // service is still the mock binding — see main.dart — so this populates
-    // the local "You" tab immediately; it's re-published with real crypto
-    // from the edit screen after the next launch.)
-    final displayName = onboardingProfile.displayName.trim();
-    if (displayName.isNotEmpty) {
-      try {
-        await ref
-            .read(profileServiceProvider)
-            .publishProfile(
-              displayName: displayName,
-              bio: onboardingProfile.bio,
-              avatarBytes: onboardingProfile.avatarBytes,
-            );
-      } catch (_) {
-        // Non-fatal: the identity already exists; the profile can be set
-        // later from the edit screen.
-      }
-      ref.read(onboardingProfileControllerProvider.notifier).reset();
-    }
-
     state = state.copyWith(recoveryPhrase: phrase);
     ref.read(identityControllerProvider.notifier).refresh();
-    ref.invalidate(ownProfileProvider);
+
+    // Persist the collected name + optional avatar as the first kind=2
+    // profile event so the owner's profile isn't empty. Deferred until the
+    // identity graph is built so it's encrypted with the real content key;
+    // not awaited so the Setup screen can move on to the recovery phrase.
+    final displayName = onboardingProfile.displayName.trim();
+    if (displayName.isNotEmpty) {
+      unawaited(
+        _publishInitialProfile(
+          displayName: displayName,
+          bio: onboardingProfile.bio,
+          avatarBytes: onboardingProfile.avatarBytes,
+        ),
+      );
+      ref.read(onboardingProfileControllerProvider.notifier).reset();
+    }
     return phrase;
+  }
+
+  Future<void> _publishInitialProfile({
+    required String displayName,
+    required String? bio,
+    required Uint8List? avatarBytes,
+  }) async {
+    try {
+      // Let the refreshed identity land first so the graph rebuilds for
+      // the new pubkey rather than returning the stale pre-onboarding null.
+      await ref.read(identityControllerProvider.future);
+      final graph = await ref.read(identityGraphProvider.future);
+      if (graph == null) {
+        throw StateError('identity graph unavailable after onboarding');
+      }
+      await ref
+          .read(profileServiceProvider)
+          .publishProfile(
+            displayName: displayName,
+            bio: bio,
+            avatarBytes: avatarBytes,
+          );
+      ref.invalidate(ownProfileProvider);
+    } catch (e) {
+      // Non-fatal: the identity already exists; the profile can be set
+      // later from the edit screen.
+      debugPrint('onboarding: initial profile publish failed: $e');
+    }
   }
 
   /// Restores an identity from a user-supplied 24-word recovery phrase. Writes

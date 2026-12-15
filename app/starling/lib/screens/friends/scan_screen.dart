@@ -84,8 +84,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
       setState(() {
         _permissionDenied = e.code == 'permission-denied';
         _permissionMessage = _permissionDenied
-            ? 'Camera access is off. Paste an invite link below.'
-            : "Couldn't start the camera (${e.message}). Paste an invite link below.";
+            ? 'Camera access is off — turn it on in Settings to scan. You '
+                  "can also paste an invite link from 'Add a friend'."
+            : "Couldn't start the camera (${e.message}). You can paste an "
+                  "invite link from 'Add a friend' instead.";
       });
     }
   }
@@ -180,57 +182,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
     showRequestDeliveryToast(messenger, delivery);
   }
 
-  Future<void> _openPasteSheet() async {
-    final controller = TextEditingController();
-    final result = await showStarlingSheet<String>(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Paste invite link',
-              style: StarlingTheme.of(ctx).typography.h3,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              maxLines: 3,
-              autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'starling://connect?card=…',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            PrimaryButton(
-              label: 'Open',
-              onPressed: () => Navigator.of(ctx).pop(controller.text),
-              block: true,
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == null || result.isEmpty) return;
-    final parsed = parseInvite(result);
-    if (parsed is InvalidInvite) {
-      if (!mounted) return;
-      // Parser reasons are developer strings — log them, show plain copy.
-      debugLog('scan', 'invite parse failed: ${parsed.reason}');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("That doesn't look like a Starling invite."),
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
-    await _confirmParsedInvite(parsed);
-  }
-
   @override
   Widget build(BuildContext context) {
     final starling = StarlingTheme.of(context);
@@ -322,19 +273,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen>
                 ),
               ),
             ),
-            Positioned(
-              bottom: 36,
-              left: 24,
-              right: 24,
-              child: Center(
-                child: GhostButton(
-                  label: 'Paste invite link',
-                  onPressed: _openPasteSheet,
-                ),
-              ),
-            ),
             const Positioned(
-              bottom: 110,
+              bottom: 48,
               left: 0,
               right: 0,
               child: Center(

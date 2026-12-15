@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../services/storage_service.dart';
@@ -19,6 +18,8 @@ class ManifestDiff {
     this.newFeedKey,
     this.newConnectionCard,
   });
+
+  /// Ids to fetch, ordered oldest-first by `created_at`.
   final List<String> missingIds;
   final List<ManifestEntry> peerEvents;
   final int? windowSince;
@@ -78,23 +79,14 @@ class ManifestExchange {
       );
     }
 
-    // Pull only the IDs we already have for this pubkey within the window.
-    // We use `since` here to bound the local query to the same range the
-    // manifest covers.
-    final local = await _storage.getEvents(
-      pubkey: follow.pubkey,
-      since: windowSince,
+    // Presence by id, not by author: the manifest also lists third-party
+    // comments the peer re-distributes (STR-03).
+    final localIds = await _storage.getExistingEventIds(
+      manifest.events.map((e) => e.id),
     );
-    final localIds = local.map((e) => e.id).toSet();
-
-    final missing = <String>[];
-    for (final entry in manifest.events) {
-      if (!localIds.contains(entry.id)) {
-        missing.add(entry.id);
-      }
-    }
+    final missing = _missingOldestFirst(manifest.events, localIds);
     return ManifestDiff(
-      missingIds: missing,
+      missingIds: [for (final e in missing) e.id],
       peerEvents: manifest.events,
       windowSince: windowSince,
       maxCreatedAt: _maxCreatedAt(manifest.events),
@@ -110,14 +102,17 @@ class ManifestExchange {
   /// store out of author-time order — a late-healed relay push, a
   /// redistributed comment — which no `since`-window can see.
   ///
-  /// Acks and pending deliveries ride the first page only; the returned
-  /// `windowSince` is the oldest missing entry's `created_at`, bounding
-  /// the follow-up `GET /events` fetch to the actual gap. (That fetch is
-  /// server-capped at ~500 payloads oldest-first, so a larger residual
-  /// gap finishes over subsequent passes.)
+  /// Acks and pending deliveries ride the first page only. Entries older
+  /// than [horizonSince] are never reported missing: retention evicts
+  /// unviewed history past that age, and without the bound every daily
+  /// full pass would re-download (then re-evict) it. The returned
+  /// `windowSince` is the oldest missing entry's `created_at` — only used
+  /// by the legacy `GET /events?since=` fallback for peers that predate
+  /// the id-targeted fetch.
   Future<ManifestDiff> fetchAndDiffFull(
     PeerConnection peer,
     Follow follow, {
+    int? horizonSince,
     String? requesterPubkey,
     int? ackRotationAt,
     int? cardSeenAt,
@@ -150,26 +145,42 @@ class ManifestExchange {
     }
 
     final peerEvents = [for (final p in pages) ...p.events];
-    final local = await _storage.getEvents(pubkey: follow.pubkey);
-    final localIds = local.map((e) => e.id).toSet();
-
-    final missing = <String>[];
-    int? oldestMissingAt;
-    for (final entry in peerEvents) {
-      if (localIds.contains(entry.id)) continue;
-      missing.add(entry.id);
-      oldestMissingAt = oldestMissingAt == null
-          ? entry.createdAt
-          : math.min(oldestMissingAt, entry.createdAt);
-    }
+    final candidates = horizonSince == null
+        ? peerEvents
+        : [
+            for (final e in peerEvents)
+              if (e.createdAt >= horizonSince) e,
+          ];
+    final localIds = await _storage.getExistingEventIds(
+      candidates.map((e) => e.id),
+    );
+    final missing = _missingOldestFirst(candidates, localIds);
     return ManifestDiff(
-      missingIds: missing,
+      missingIds: [for (final e in missing) e.id],
       peerEvents: peerEvents,
-      windowSince: oldestMissingAt,
+      windowSince: missing.isEmpty ? null : missing.first.createdAt,
       maxCreatedAt: _maxCreatedAt(peerEvents),
       newFeedKey: firstPage.newFeedKey,
       newConnectionCard: firstPage.newConnectionCard,
     );
+  }
+
+  /// Entries not in [localIds], deduped, ordered `(createdAt, id)`
+  /// ascending so a post is fetched before the comments anchored to it.
+  List<ManifestEntry> _missingOldestFirst(
+    List<ManifestEntry> entries,
+    Set<String> localIds,
+  ) {
+    final seen = <String>{};
+    final missing = [
+      for (final e in entries)
+        if (!localIds.contains(e.id) && seen.add(e.id)) e,
+    ];
+    missing.sort((a, b) {
+      final c = a.createdAt.compareTo(b.createdAt);
+      return c != 0 ? c : a.id.compareTo(b.id);
+    });
+    return missing;
   }
 
   int? _maxCreatedAt(List<ManifestEntry> entries) {

@@ -18,7 +18,9 @@ import '../sync/transport_router.dart';
 import '../utils/debug_log.dart';
 import 'app_paths_provider.dart';
 import 'follow_provider.dart';
+import 'identity_graph_provider.dart';
 import 'relay_providers.dart';
+import 'remediation_provider.dart';
 import 'service_providers.dart';
 
 part 'sync_provider.g.dart';
@@ -33,10 +35,9 @@ PeerConnectionFactory peerConnectionFactory(Ref ref) {
   );
 }
 
-/// LanNetworkService singleton. The default `networkServiceProvider` is
-/// the abstract interface (mock by default); the concrete LAN client is
-/// kept separate so the sync engine can call `fetchEnvelope`, which is a
-/// LAN-specific method not yet on the cross-tier interface.
+/// LanNetworkService singleton. The sync engine and media fetcher dial
+/// through this concrete LAN client (it also carries `fetchEnvelope`,
+/// which is not yet on the cross-tier interface).
 ///
 /// `keepAlive: true` because the wrapped `http.Client` is a connection-
 /// pooling singleton — auto-disposing closes it, and a brief watcher gap
@@ -117,11 +118,11 @@ Future<Libp2pStreamServer> libp2pStreamServer(Ref ref) async {
 /// fetcher so they all dial through the same routing logic.
 @riverpod
 SyncTransport syncTransport(Ref ref) {
-  final lan = ref.watch(lanNetworkServiceProvider);
-  final tor = ref.watch(torNetworkServiceProvider);
-  final libp2p = ref.watch(libp2pNetworkServiceProvider);
-  if (tor == null) return lan as SyncTransport;
-  return TransportRouter(lan: lan, tor: tor, libp2p: libp2p);
+  return buildSyncTransport(
+    lan: ref.watch(lanNetworkServiceProvider),
+    tor: ref.watch(torNetworkServiceProvider),
+    libp2p: ref.watch(libp2pNetworkServiceProvider),
+  );
 }
 
 /// Best-effort fan-out from the local poster to every accepted follower
@@ -187,20 +188,16 @@ SignalingDispatcher signalingDispatcher(Ref ref) {
   );
 }
 
-/// Routes each peer's HTTP calls to either [lanNetworkServiceProvider]
-/// or [torNetworkServiceProvider] based on `connection.transport`.
+/// Identity-bound. Built by [IdentityGraph.buildSyncEngine] — the same
+/// factory `BackgroundSyncRunner` uses — with the foreground's reactive
+/// transports and reachability state.
 @riverpod
 SyncEngine syncEngine(Ref ref) {
-  final transport = ref.watch(syncTransportProvider);
-  return SyncEngine(
-    storage: ref.watch(storageServiceProvider),
-    contentKey: ref.watch(contentKeyServiceProvider),
-    crypto: ref.watch(cryptoServiceProvider),
-    transport: transport,
+  return requireIdentityGraph(ref).buildSyncEngine(
+    transport: ref.watch(syncTransportProvider),
     peerFactory: ref.watch(peerConnectionFactoryProvider),
     reachabilityMonitor: ref.watch(peerReachabilityMonitorProvider),
     clock: ref.watch(clockProvider),
-    ownSecretKeyLookup: () => KeychainManager().loadIdentitySecretKey(),
     libp2pUpgrader: ref.watch(libp2pUpgraderProvider),
   );
 }
@@ -248,6 +245,10 @@ class SyncController extends _$SyncController {
       return state.lastReport ??
           const SyncReport(startedAt: 0, finishedAt: 0, peers: []);
     }
+    // Pre-onboarding: nothing to sync, and the engine is identity-bound.
+    if (ref.read(identityGraphProvider).value == null) {
+      return const SyncReport(startedAt: 0, finishedAt: 0, peers: []);
+    }
     state = state.copyWith(phase: SyncRunPhase.syncing, clearError: true);
     final engine = ref.read(syncEngineProvider);
     try {
@@ -272,6 +273,14 @@ class SyncController extends _$SyncController {
 
   Future<void> _reconcileRelay() async {
     try {
+      // Purge (and withdraw from the relay) any own events an older build
+      // published with the mock content key. Reconcile itself never
+      // mirrors such rows, so a failed pass here doesn't block it.
+      try {
+        await ref.read(plaintextEventRemediationProvider).run();
+      } catch (e) {
+        debugLog('remediation', 'pass failed (retries next sync): $e');
+      }
       // A2/A3: retry any pending card fan-out / wire unpair notify a
       // crash or Tor outage left behind, before the content pass.
       await ref.read(relayPairingServiceProvider).heal();

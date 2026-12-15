@@ -10,6 +10,8 @@ import '../services/content_key_service.dart';
 import '../services/crypto/crockford_base32.dart';
 import '../services/crypto/key_cache.dart';
 import '../services/crypto_service.dart';
+import '../services/lan_network_service.dart'
+    show FetchByIdsUnsupportedException;
 import '../services/storage_service.dart';
 import '../services/types.dart';
 import '../utils/feature_flags.dart';
@@ -37,7 +39,14 @@ abstract class SyncTransport {
     Uint8List? ackSig,
   });
 
+  /// Legacy window fetch (`GET /events?since=`). Server-capped, so only a
+  /// fallback for peers that predate [fetchEventsByIds].
   Future<Envelope> fetchEnvelope(PeerConnection peer, {int? since});
+
+  /// Id-targeted fetch (`POST /events/fetch`, STR-03): the servable subset
+  /// of [ids] (≤ 200), oldest first. Throws
+  /// `FetchByIdsUnsupportedException` when the peer predates the route.
+  Future<Envelope> fetchEventsByIds(PeerConnection peer, List<String> ids);
 
   Future<Uint8List> fetchMedia(PeerConnection peer, String hash);
 
@@ -50,6 +59,14 @@ abstract class SyncTransport {
 /// (D1). The windowed cursor can't see events that arrived at a store out
 /// of author-time order; the daily full pass converges them.
 const int kFullManifestSyncIntervalSecs = 86400;
+
+/// How far back a full manifest pass looks for missing events. Matches
+/// `RetentionPolicy.maxAgeSeconds`: older unviewed history is evicted
+/// locally, so re-fetching it would just churn (STR-03).
+const int kSyncHistoryHorizonSecs = 30 * 24 * 60 * 60;
+
+/// Ids per `fetchEventsByIds` request (server cap is 200).
+const int kFetchBatchSize = 100;
 
 /// Tolerated forward clock skew when advancing the sync cursor to a peer
 /// event's `created_at` — one absurdly future-dated event must not jump
@@ -216,6 +233,7 @@ class SyncEngine {
           ? await exchange.fetchAndDiffFull(
               connection,
               follow,
+              horizonSince: _horizonSince(),
               requesterPubkey: identity?.pubkey,
               ackRotationAt: follow.lastReceivedRotationAt,
               cardSeenAt: follow.lastReceivedCardAt,
@@ -234,7 +252,11 @@ class SyncEngine {
         // incomplete. Redo as a full paged pass (acks were already
         // honored above, so omit them here).
         ranFull = true;
-        diff = await exchange.fetchAndDiffFull(connection, follow);
+        diff = await exchange.fetchAndDiffFull(
+          connection,
+          follow,
+          horizonSince: _horizonSince(),
+        );
       }
     } catch (e) {
       _log('manifest fetch failed for ${follow.pubkey}: $e');
@@ -312,12 +334,9 @@ class SyncEngine {
       );
     }
 
-    final Envelope envelope;
+    final _FetchOutcome fetched;
     try {
-      envelope = await _transport.fetchEnvelope(
-        connection,
-        since: diff.windowSince,
-      );
+      fetched = await _fetchMissing(connection, currentFollow, diff);
     } catch (e) {
       _log('envelope fetch failed for ${follow.pubkey}: $e');
       _reachability.markUnreachable(follow.pubkey, connection.transport, e);
@@ -328,22 +347,106 @@ class SyncEngine {
       );
     }
 
+    // STR-03: only move the cursor / stamp the full pass once every missing
+    // id was served (stored or rejected). A partial fetch leaves both where
+    // they were so the next pass re-diffs and picks up the rest.
+    if (fetched.complete) {
+      await _advanceCursor(follow, diff);
+      if (ranFull) {
+        await _storage.updateLastFullSynced(
+          follow.pubkey,
+          _clock.nowUnixSeconds(),
+        );
+      }
+    }
+    _log(
+      'sync complete for ${follow.pubkey}: inserted=${fetched.inserted} '
+      'skipped=${fetched.skipped} '
+      'unknownPreserved=${fetched.unknownPreserved} '
+      'eventsUnfetched=${fetched.unfetched}',
+    );
+
+    final drain = await _drainOutbound(currentFollow, connection);
+
+    return PeerSyncReport(
+      pubkey: follow.pubkey,
+      status: PeerSyncStatus.synced,
+      eventsFetched: fetched.inserted,
+      eventsSkipped: fetched.skipped,
+      unknownItemsPreserved: fetched.unknownPreserved,
+      eventsUnfetched: fetched.unfetched,
+      eventsPushed: drain.pushed,
+      eventsPushDropped: drain.dropped,
+    );
+  }
+
+  int _horizonSince() => _clock.nowUnixSeconds() - kSyncHistoryHorizonSecs;
+
+  /// Pulls exactly `diff.missingIds` in batches via the id-targeted fetch
+  /// (STR-03). A batch is fully served when the peer returned one item per
+  /// requested id — rejected items (decrypt/anchor failure) still count as
+  /// served; a short response (relay byte budget, an id deleted since the
+  /// manifest) doesn't. Peers that predate the route fall back to the
+  /// legacy server-capped `since` window, where completeness is judged by
+  /// which missing ids are now stored.
+  Future<_FetchOutcome> _fetchMissing(
+    PeerConnection connection,
+    Follow follow,
+    ManifestDiff diff,
+  ) async {
+    final outcome = _FetchOutcome();
+    final ids = diff.missingIds;
+    for (var i = 0; i < ids.length; i += kFetchBatchSize) {
+      final batch = ids.sublist(i, math.min(i + kFetchBatchSize, ids.length));
+      final Envelope envelope;
+      try {
+        envelope = await _transport.fetchEventsByIds(connection, batch);
+      } on FetchByIdsUnsupportedException {
+        if (i != 0) rethrow;
+        _log('${follow.pubkey} predates fetch-by-ids; using since window');
+        return _fetchMissingLegacy(connection, follow, diff);
+      }
+      final served = envelope.items.length;
+      if (served < batch.length) {
+        outcome.unfetched += batch.length - served;
+      }
+      await _ingestEnvelope(envelope, follow, outcome);
+    }
+    return outcome;
+  }
+
+  Future<_FetchOutcome> _fetchMissingLegacy(
+    PeerConnection connection,
+    Follow follow,
+    ManifestDiff diff,
+  ) async {
+    final outcome = _FetchOutcome();
+    final envelope = await _transport.fetchEnvelope(
+      connection,
+      since: diff.windowSince,
+    );
+    await _ingestEnvelope(envelope, follow, outcome);
+    final present = await _storage.getExistingEventIds(diff.missingIds);
+    outcome.unfetched = diff.missingIds.length - present.length;
+    return outcome;
+  }
+
+  Future<void> _ingestEnvelope(
+    Envelope envelope,
+    Follow follow,
+    _FetchOutcome outcome,
+  ) async {
     developer.log(
       'envelope from ${follow.pubkey}: items=${envelope.items.length}',
       name: 'sync_engine',
     );
-    var inserted = 0;
-    var skipped = 0;
-    var unknownPreserved = 0;
     final receivedAt = _clock.nowUnixSeconds();
-
     for (final item in envelope.items) {
       if (item.type == 'event') {
-        final ok = await _processEventItem(item, currentFollow);
-        if (ok) {
-          inserted++;
+        if (await _processEventItem(item, follow)) {
+          outcome.inserted++;
         } else {
-          skipped++;
+          outcome.skipped++;
         }
       } else {
         await _storage.saveUnknownEnvelopeItem(
@@ -356,33 +459,9 @@ class SyncEngine {
             receivedAt: receivedAt,
           ),
         );
-        unknownPreserved++;
+        outcome.unknownPreserved++;
       }
     }
-
-    await _advanceCursor(follow, diff);
-    if (ranFull) {
-      await _storage.updateLastFullSynced(
-        follow.pubkey,
-        _clock.nowUnixSeconds(),
-      );
-    }
-    _log(
-      'sync complete for ${follow.pubkey}: inserted=$inserted skipped=$skipped '
-      'unknownPreserved=$unknownPreserved',
-    );
-
-    final drain = await _drainOutbound(currentFollow, connection);
-
-    return PeerSyncReport(
-      pubkey: follow.pubkey,
-      status: PeerSyncStatus.synced,
-      eventsFetched: inserted,
-      eventsSkipped: skipped,
-      unknownItemsPreserved: unknownPreserved,
-      eventsPushed: drain.pushed,
-      eventsPushDropped: drain.dropped,
-    );
   }
 
   /// D1: advance `lastSyncedAt` to the max author `created_at` observed in
@@ -536,17 +615,51 @@ class SyncEngine {
     return updated;
   }
 
+  /// Re-distributed (third-party) events accepted from [follow], mirroring
+  /// the servable predicate on the serving side (STR-03):
+  ///   - a comment whose `ref` is an event authored by [follow], or
+  ///   - a delete whose `ref` is a stored comment by the *same* author that
+  ///     itself anchors to an event by [follow].
+  /// Anything else — notably third-party likes/unlikes — is dropped, so a
+  /// misbehaving source can't ship arbitrary signed events claiming any ref.
+  Future<bool> _isAcceptedRedistribution(Event plain, Follow follow) async {
+    Future<bool> anchorsToSource(String? ref) async {
+      if (ref == null) return false;
+      final anchor = await _storage.getEvent(ref);
+      return anchor != null && anchor.pubkey == follow.pubkey;
+    }
+
+    final bool ok;
+    if (plain.kind == EventKind.comment) {
+      ok = await anchorsToSource(plain.ref);
+    } else if (plain.kind == EventKind.delete && plain.ref != null) {
+      final comment = await _storage.getEvent(plain.ref!);
+      ok =
+          comment != null &&
+          comment.kind == EventKind.comment &&
+          comment.pubkey == plain.pubkey &&
+          await anchorsToSource(comment.ref);
+    } else {
+      ok = false;
+    }
+    if (!ok) {
+      developer.log(
+        'rejected re-distributed kind=${plain.kind.value} event from '
+        '${follow.pubkey}: pubkey=${plain.pubkey} ref=${plain.ref}',
+        name: 'sync_engine',
+      );
+    }
+    return ok;
+  }
+
   /// Processes one envelope item of `type:"event"`. Returns true if the
   /// event was decrypted, verified, and stored; false if it was rejected.
   ///
   /// Authorization: the encrypted-blob's claimed `pubkey` may either be
   /// the source we follow (the source's own event) or a third party's
-  /// pubkey (a re-distributed comment/like/tombstone the source received
-  /// via `POST /events`). For the third-party case we require the inner
-  /// `Event.ref` to anchor to a known event from the source or our own
-  /// — otherwise a misbehaving source could ship arbitrary signed events
-  /// claiming any ref. The inner Ed25519 signature is always verified
-  /// inside `decryptEvent`.
+  /// pubkey (a re-distributed comment, or its author's delete, that the
+  /// source received via `POST /events`) — see [_isAcceptedRedistribution].
+  /// The inner Ed25519 signature is always verified inside `decryptEvent`.
   Future<bool> _processEventItem(EnvelopeItem item, Follow follow) async {
     final EncryptedEvent encrypted;
     try {
@@ -612,40 +725,9 @@ class SyncEngine {
     // having to re-fetch the EncryptedEvent.
     plain = plain.copyWith(msgSeq: encrypted.msgSeq);
 
-    if (plain.pubkey != follow.pubkey) {
-      // Re-distributed event (e.g. a comment from a third party that
-      // landed on the source's device). Anchor it: ref must point to a
-      // local event whose author is the source we're syncing from, or
-      // ourselves. Otherwise drop.
-      if (plain.ref == null) {
-        developer.log(
-          'rejected re-distributed event without ref from '
-          '${follow.pubkey}: pubkey=${plain.pubkey}',
-          name: 'sync_engine',
-        );
-        return false;
-      }
-      final anchor = await _storage.getEvent(plain.ref!);
-      if (anchor == null) {
-        developer.log(
-          'rejected re-distributed event with unknown ref from '
-          '${follow.pubkey}: ref=${plain.ref}',
-          name: 'sync_engine',
-        );
-        return false;
-      }
-      final identity = await _storage.getIdentity();
-      final selfPubkey = identity?.pubkey;
-      final ok = anchor.pubkey == follow.pubkey || anchor.pubkey == selfPubkey;
-      if (!ok) {
-        developer.log(
-          'rejected re-distributed event whose ref does not anchor to '
-          'source or self from ${follow.pubkey}: '
-          'anchor.pubkey=${anchor.pubkey}',
-          name: 'sync_engine',
-        );
-        return false;
-      }
+    if (plain.pubkey != follow.pubkey &&
+        !await _isAcceptedRedistribution(plain, follow)) {
+      return false;
     }
 
     try {
@@ -660,6 +742,18 @@ class SyncEngine {
     await _storage.clearLastDecryptFailureIfSet(follow.pubkey);
     return true;
   }
+}
+
+/// Running tally for one peer's event fetch.
+class _FetchOutcome {
+  int inserted = 0;
+  int skipped = 0;
+  int unknownPreserved = 0;
+
+  /// Missing ids the peer didn't serve this pass.
+  int unfetched = 0;
+
+  bool get complete => unfetched == 0;
 }
 
 /// Aggregate report for one [SyncEngine.syncNow] call.
@@ -689,6 +783,7 @@ class PeerSyncReport {
     this.unknownItemsPreserved = 0,
     this.eventsPushed = 0,
     this.eventsPushDropped = 0,
+    this.eventsUnfetched = 0,
     this.error,
   });
   final String pubkey;
@@ -698,6 +793,10 @@ class PeerSyncReport {
   final int unknownItemsPreserved;
   final int eventsPushed;
   final int eventsPushDropped;
+
+  /// Missing ids the peer didn't serve this pass (STR-03); non-zero means
+  /// the cursor was held and the next pass retries.
+  final int eventsUnfetched;
   final String? error;
 }
 

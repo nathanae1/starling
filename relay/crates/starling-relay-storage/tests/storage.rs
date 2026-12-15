@@ -128,6 +128,58 @@ fn manifest_page_is_newest_first_and_bounded() {
 }
 
 #[test]
+fn payloads_by_ids_serves_only_requested_owner_rows_oldest_first() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.get().unwrap();
+    owners::insert(&conn, &owner(1, 17000)).unwrap();
+    owners::insert(&conn, &owner(2, 17001)).unwrap();
+    for (pk, id, ts, size) in [
+        (1u8, "evtC", 300i64, 3usize),
+        (1, "evtA", 100, 1),
+        (1, "evtB", 100, 2),
+        (2, "evtX", 50, 9),
+    ] {
+        events::insert(
+            &conn,
+            &ServedEvent {
+                pubkey: vec![pk; 32],
+                id: id.into(),
+                created_at: ts,
+                msg_seq: 0,
+                nonce: vec![0u8; 24],
+                payload: vec![0u8; size],
+                item_type: "event".into(),
+            },
+        )
+        .unwrap();
+    }
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let sizes = |items: &[events::ServedPayload]| {
+        items.iter().map(|i| i.payload.len()).collect::<Vec<_>>()
+    };
+
+    // (created_at, id) ascending; other Owner's and unknown ids omitted.
+    let got = events::payloads_by_ids(
+        &conn,
+        &[1u8; 32],
+        &ids(&["evtC", "evtX", "nope", "evtB", "evtA"]),
+        i64::MAX,
+    )
+    .unwrap();
+    assert_eq!(sizes(&got), [1, 2, 3]);
+
+    // Byte budget: first row always fits, then stops.
+    let got = events::payloads_by_ids(&conn, &[1u8; 32], &ids(&["evtC", "evtA"]), 2).unwrap();
+    assert_eq!(sizes(&got), [1]);
+    let got = events::payloads_by_ids(&conn, &[1u8; 32], &ids(&["evtC"]), 1).unwrap();
+    assert_eq!(sizes(&got), [3]);
+
+    assert!(events::payloads_by_ids(&conn, &[1u8; 32], &[], i64::MAX)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
 fn payloads_page_truncates_on_rows_and_bytes_with_keyset_resume() {
     let db = Db::open_in_memory().unwrap();
     let conn = db.get().unwrap();

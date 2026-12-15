@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../models/models.dart';
 import '../sync/manifest_pager.dart';
 import 'clock.dart';
+import 'plaintext_event_remediation.dart';
 import 'relay_push_service.dart';
 import 'storage_service.dart';
 import 'types.dart';
@@ -161,8 +162,7 @@ class RelayPushCoordinator {
       }
       final exclusive = <String>[
         for (final m in target?.media ?? const <MediaRef>[])
-          if (m.hash.isNotEmpty && dead.deadOnlyHashes.contains(m.hash))
-            m.hash,
+          if (m.hash.isNotEmpty && dead.deadOnlyHashes.contains(m.hash)) m.hash,
       ];
       await _push.deleteMedia(
         relayBaseUrl: ctx.baseUrl,
@@ -176,6 +176,22 @@ class RelayPushCoordinator {
         name: 'relay_push',
       );
     }
+  }
+
+  /// Withdraw [ids] from the paired relay regardless of local state — for
+  /// ids the phone is about to forget, which reconcile would otherwise
+  /// leave on the relay forever. Returns true when the relay confirmed the
+  /// delete (absent ids count as deleted) or no relay is paired; false when
+  /// a relay is paired but the delete couldn't be confirmed.
+  Future<bool> withdrawEvents(List<String> ids) async {
+    if (await _storage.getPairedRelay() == null) return true;
+    if (ids.isEmpty) return true;
+    var confirmed = false;
+    await _withRelay((ctx) async {
+      await _deleteEventsChunked(ids, ctx);
+      confirmed = true;
+    });
+    return confirmed;
   }
 
   /// One-shot at pair time: the relay manifest is empty, so the diff IS
@@ -374,6 +390,9 @@ class RelayPushCoordinator {
       if (present.contains(e.id)) continue;
       final payload = await _storage.getEncryptedPayload(e.id);
       if (payload == null) continue;
+      // Plaintext written by the pre-STR-02 mock content key: never mirror
+      // it. PlaintextEventRemediation withdraws and purges these rows.
+      if (isMockEncryptedPayload(payload)) continue;
       items.add(
         RelayPushItem(
           id: e.id,
@@ -523,7 +542,10 @@ class RelayPushCoordinator {
   /// first failed batch (already-sent chunks are idempotent on re-push).
   /// Returns the total `rejected` count across receipts (A5): items the
   /// relay refused as malformed, which a re-push can never heal.
-  Future<int> _pushEventsChunked(List<RelayPushItem> items, _RelayCtx ctx) async {
+  Future<int> _pushEventsChunked(
+    List<RelayPushItem> items,
+    _RelayCtx ctx,
+  ) async {
     var rejected = 0;
     var start = 0;
     while (start < items.length) {

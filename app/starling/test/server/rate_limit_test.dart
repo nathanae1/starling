@@ -1,5 +1,5 @@
 import 'package:starling/server/middleware/rate_limit.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shelf/shelf.dart';
 

@@ -6,7 +6,8 @@ import 'package:cbor/simple.dart';
 import '../models/models.dart';
 import '../sync/manifest_codec.dart';
 import '../sync/sync_engine.dart' show SyncTransport;
-import 'lan_network_service.dart' show NetworkException;
+import 'lan_network_service.dart'
+    show FetchByIdsUnsupportedException, NetworkException;
 import 'libp2p/libp2p_service.dart';
 import 'network_service.dart';
 import 'types.dart';
@@ -40,6 +41,7 @@ class Libp2pNetworkService implements NetworkService, SyncTransport {
 
   static const String _pManifest = '/starling/sync/manifest/1';
   static const String _pEvents = '/starling/sync/events/1';
+  static const String _pEventsFetch = '/starling/sync/events-fetch/1';
   static const String _pEventsPush = '/starling/sync/events-push/1';
   static const String _pMedia = '/starling/sync/media/1';
   static const String _pFollowRequest = '/starling/sync/follow-request/1';
@@ -143,7 +145,8 @@ class Libp2pNetworkService implements NetworkService, SyncTransport {
     int? cardSeenAt,
     Uint8List? ackSig,
   }) async {
-    final req = <String, dynamic>{};
+    // STR-03: list re-distributed comments for the id-targeted fetch.
+    final req = <String, dynamic>{'include_comments': true};
     if (since != null) req['since'] = since;
     if (until != null) req['until'] = until;
     // Paging cursor, not identity — sent on every transport (incl. relay).
@@ -192,6 +195,32 @@ class Libp2pNetworkService implements NetworkService, SyncTransport {
     final req = <String, dynamic>{};
     if (since != null) req['since'] = since;
     final body = await _exchange(connection, _pEvents, _encode(req));
+    return Envelope.fromBytes(body);
+  }
+
+  /// Id-targeted fetch over `/starling/sync/events-fetch/1`. A peer that
+  /// predates the protocol fails multistream negotiation, surfaced as
+  /// [FetchByIdsUnsupportedException] so the engine falls back to `since`.
+  @override
+  Future<Envelope> fetchEventsByIds(
+    PeerConnection connection,
+    List<String> ids,
+  ) async {
+    final Uint8List body;
+    try {
+      body = await _exchange(
+        connection,
+        _pEventsFetch,
+        _encode(<String, dynamic>{'ids': ids}),
+      );
+    } on NetworkException catch (e) {
+      // libp2p-stream's OpenStreamError::UnsupportedProtocol renders as
+      // "remote peer does not support <protocol>".
+      if (e.message.contains('does not support')) {
+        throw FetchByIdsUnsupportedException(connection.pubkey);
+      }
+      rethrow;
+    }
     return Envelope.fromBytes(body);
   }
 

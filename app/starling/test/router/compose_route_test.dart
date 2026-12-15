@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:starling/providers/compose_provider.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/router.dart';
 import 'package:starling/screens/compose/compose_screen.dart';
 import 'package:starling/screens/compose/preview_screen.dart';
@@ -15,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import '../helpers/test_overrides.dart';
 
 Uint8List _tinyJpeg() {
   final image = img.Image(width: 2, height: 2);
@@ -41,7 +41,7 @@ Future<ProviderContainer> _buildContainer() async {
   );
   final storage = DriftStorageService(db, const SystemClock());
   final container = ProviderContainer(
-    overrides: [storageServiceProvider.overrideWithValue(storage)],
+    overrides: [...testOverrides(storage: storage)],
   );
   addTearDown(() {
     container.dispose();

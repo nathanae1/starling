@@ -3,10 +3,11 @@ import 'dart:typed_data';
 import 'package:starling/providers/compose_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../helpers/test_overrides.dart';
 
 void main() {
   test('initial state is idle with no photo and empty caption', () {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     final state = container.read(composeControllerProvider);
     expect(state.phase, ComposePhase.idle);
@@ -16,14 +17,14 @@ void main() {
   });
 
   test('setCaption updates caption without clearing phase or photo', () {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     container.read(composeControllerProvider.notifier).setCaption('hi');
     expect(container.read(composeControllerProvider).caption, 'hi');
   });
 
   test('clearPhoto resets photo + phase without touching caption', () {
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: testOverrides());
     addTearDown(container.dispose);
     final c = container.read(composeControllerProvider.notifier);
     c.setCaption('keep me');
@@ -61,7 +62,7 @@ void main() {
   test(
     'markPublishFailed drops phase back to ready and records the message',
     () {
-      final container = ProviderContainer();
+      final container = ProviderContainer(overrides: testOverrides());
       addTearDown(container.dispose);
       final c = container.read(composeControllerProvider.notifier);
       c.markPublishing();

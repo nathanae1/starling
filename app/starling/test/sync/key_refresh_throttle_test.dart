@@ -1,4 +1,4 @@
-import 'package:starling/services/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_clock.dart';
 import 'package:starling/sync/key_refresh_throttle.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -4,14 +4,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:starling/providers/discovery_provider.dart';
 import 'package:starling/providers/identity_provider.dart';
 import 'package:starling/providers/server_provider.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/services/clock.dart';
-import 'package:starling/services/mocks/mock_mdns_service.dart';
+import '../helpers/mocks/mock_mdns_service.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/services/types.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../helpers/test_overrides.dart';
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);
@@ -43,8 +43,7 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        storageServiceProvider.overrideWithValue(storage),
-        mdnsServiceProvider.overrideWithValue(mdns),
+        ...testOverrides(storage: storage, mdns: mdns),
         // Fake the server port directly so we don't need a real shelf bind.
         httpServerControllerProvider.overrideWith(_StubHttpServer.new),
       ],
@@ -80,8 +79,7 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        storageServiceProvider.overrideWithValue(storage),
-        mdnsServiceProvider.overrideWithValue(mdns),
+        ...testOverrides(storage: storage, mdns: mdns),
         httpServerControllerProvider.overrideWith(_StubHttpServer.new),
       ],
     );
@@ -124,8 +122,7 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        storageServiceProvider.overrideWithValue(storage),
-        mdnsServiceProvider.overrideWithValue(mdns),
+        ...testOverrides(storage: storage, mdns: mdns),
         httpServerControllerProvider.overrideWith(_StubHttpServer.new),
       ],
     );

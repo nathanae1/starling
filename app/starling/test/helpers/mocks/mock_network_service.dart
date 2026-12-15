@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import '../../models/models.dart';
-import '../network_service.dart';
-import '../types.dart';
+import 'package:starling/models/models.dart';
+import 'package:starling/services/network_service.dart';
+import 'package:starling/services/types.dart';
 
 /// No-op NetworkService for testing without real network access.
 class MockNetworkService implements NetworkService {

@@ -11,6 +11,9 @@ part 'events_dao.g.dart';
 class EventsDao extends DatabaseAccessor<AppDatabase> with _$EventsDaoMixin {
   EventsDao(super.db);
 
+  /// Max bound variables per `IN (...)` chunk.
+  static const _kInChunk = 500;
+
   /// Ordered `(created_at DESC, id DESC)`. With [untilId], `(until,
   /// untilId)` is a strict keyset cursor (rows ordered after it) so
   /// same-second events truncated by [limit] are picked up by the next
@@ -210,38 +213,118 @@ class EventsDao extends DatabaseAccessor<AppDatabase> with _$EventsDaoMixin {
     return q.get();
   }
 
-  /// Events the local server should hand to peers fetching the owner's
-  /// content: rows authored by [ownerPubkey], plus rows from anyone whose
-  /// `ref_id` points to one of the owner's events. Used by `GET /events`
-  /// to re-distribute received comments/likes to other followers.
-  Future<List<EventEntry>> getOwnAndIncomingRefs(
+  /// The owner's *servable* set, paged: what `GET /manifest?include_comments`
+  /// lists and `GET /events` serves. See [_servable]. Same ordering and
+  /// `(until, untilId)` keyset semantics as [getEvents].
+  Future<List<EventEntry>> getServableEvents(
     String ownerPubkey, {
     int? since,
+    int? until,
+    String? untilId,
     int? limit,
   }) {
-    final ownEventIds = selectOnly(eventEntries)
-      ..addColumns([eventEntries.id])
-      ..where(eventEntries.pubkey.equals(ownerPubkey));
-
     final q = select(eventEntries);
     q.where((e) {
-      // Exclude Plan 17 chatroom kinds (100-103) from the broadcast/re-serve
-      // seam: they're membership-scoped (room key), so an own roomMessage —
-      // or an incoming one whose ref is our roomCreate — must never be
-      // re-encrypted under our feed key and handed to followers.
-      Expression<bool> condition =
-          (e.pubkey.equals(ownerPubkey) | e.refId.isInQuery(ownEventIds)) &
-          (e.kind.isSmallerThanValue(100) | e.kind.isBiggerThanValue(103));
+      var condition = _servable(e, ownerPubkey);
       if (since != null) {
         condition = condition & e.createdAt.isBiggerOrEqualValue(since);
       }
+      if (until != null) {
+        if (untilId != null) {
+          condition =
+              condition &
+              (e.createdAt.isSmallerThanValue(until) |
+                  (e.createdAt.equals(until) &
+                      e.id.isSmallerThanValue(untilId)));
+        } else {
+          condition = condition & e.createdAt.isSmallerOrEqualValue(until);
+        }
+      }
       return condition;
     });
-    q.orderBy([(e) => OrderingTerm.desc(e.createdAt)]);
+    q.orderBy([
+      (e) => OrderingTerm.desc(e.createdAt),
+      (e) => OrderingTerm.desc(e.id),
+    ]);
     if (limit != null) {
       q.limit(limit);
     }
     return q.get();
+  }
+
+  /// The servable subset of [ids], ordered `(created_at ASC, id ASC)` so a
+  /// post precedes the comments anchored to it. Backs `POST /events/fetch`;
+  /// ids outside the servable set are silently dropped — this predicate is
+  /// the access-control boundary for id-targeted fetches.
+  Future<List<EventEntry>> getServableEventsByIds(
+    String ownerPubkey,
+    List<String> ids,
+  ) async {
+    if (ids.isEmpty) return const [];
+    final out = <EventEntry>[];
+    for (var i = 0; i < ids.length; i += _kInChunk) {
+      final chunk = ids.sublist(i, (i + _kInChunk).clamp(0, ids.length));
+      final q = select(eventEntries)
+        ..where((e) => e.id.isIn(chunk) & _servable(e, ownerPubkey));
+      out.addAll(await q.get());
+    }
+    out.sort((a, b) {
+      final c = a.createdAt.compareTo(b.createdAt);
+      return c != 0 ? c : a.id.compareTo(b.id);
+    });
+    return out;
+  }
+
+  /// Which of [ids] are stored locally.
+  Future<Set<String>> getExistingEventIds(Iterable<String> ids) async {
+    final all = ids.toList();
+    final out = <String>{};
+    for (var i = 0; i < all.length; i += _kInChunk) {
+      final chunk = all.sublist(i, (i + _kInChunk).clamp(0, all.length));
+      final q = selectOnly(eventEntries)
+        ..addColumns([eventEntries.id])
+        ..where(eventEntries.id.isIn(chunk));
+      for (final row in await q.get()) {
+        out.add(row.read(eventEntries.id)!);
+      }
+    }
+    return out;
+  }
+
+  /// Events the owner hands to followers (STR-03):
+  ///   - own events, or
+  ///   - a third-party comment (kind=4) whose `ref_id` is an own event, or
+  ///   - a third-party delete (kind=6) of such a comment by the comment's
+  ///     own author.
+  /// Third-party likes and unlikes are deliberately NOT re-distributed.
+  /// Chatroom kinds (100-103) are excluded throughout: they're
+  /// membership-scoped (room key) and must never be re-encrypted under the
+  /// feed key and handed to followers.
+  Expression<bool> _servable($EventEntriesTable e, String ownerPubkey) {
+    final own = alias(eventEntries, 'srv_own');
+    final ownIds = selectOnly(own)
+      ..addColumns([own.id])
+      ..where(own.pubkey.equals(ownerPubkey));
+
+    final own2 = alias(eventEntries, 'srv_own2');
+    final ownIds2 = selectOnly(own2)
+      ..addColumns([own2.id])
+      ..where(own2.pubkey.equals(ownerPubkey));
+    final cm = alias(eventEntries, 'srv_cm');
+    final sameAuthorComments = selectOnly(cm)
+      ..addColumns([cm.id])
+      ..where(
+        cm.kind.equals(4) &
+            cm.pubkey.equalsExp(e.pubkey) &
+            cm.refId.isInQuery(ownIds2),
+      );
+
+    final notRoom =
+        e.kind.isSmallerThanValue(100) | e.kind.isBiggerThanValue(103);
+    return notRoom &
+        (e.pubkey.equals(ownerPubkey) |
+            (e.kind.equals(4) & e.refId.isInQuery(ownIds)) |
+            (e.kind.equals(6) & e.refId.isInQuery(sameAuthorComments)));
   }
 
   Future<bool> isEventSaved(String id) async {

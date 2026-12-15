@@ -11,9 +11,8 @@ import '../types.dart';
 
 /// Lazy lookup that returns the currently best-validated [PeerConnection]
 /// for the given pubkey, or null if no transport is reachable. Backed by
-/// `PeerConnectionFactory.resolve` in production. Kept as a closure so the
-/// service can be constructed in `main.dart` before the
-/// `ProviderContainer` exists.
+/// `PeerConnectionFactory.resolve` in production. Kept as a closure so
+/// [IdentityGraph.buildSignaling] doesn't depend on reachability state.
 typedef PeerConnectionLookup = Future<PeerConnection?> Function(String pubkey);
 
 /// WebSocket-based [SignalingService] implementation.

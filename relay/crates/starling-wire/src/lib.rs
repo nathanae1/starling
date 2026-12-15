@@ -18,6 +18,7 @@ pub mod base32;
 pub mod delete;
 pub mod envelope;
 pub mod event_header;
+pub mod fetch;
 pub mod manifest;
 pub mod pairing;
 pub mod push;

@@ -340,10 +340,7 @@ void main() {
         body: fromHex(v['cbor_hex'] as String),
       );
       expect(hex(digest), v['owner_req_digest_hex'] as String);
-      expect(
-        hex(crypto.sign(ownerSk, digest)),
-        v['owner_sig_hex'] as String,
-      );
+      expect(hex(crypto.sign(ownerSk, digest)), v['owner_sig_hex'] as String);
       expect(
         crypto.verify(ownerPk, digest, fromHex(v['owner_sig_hex'] as String)),
         isTrue,

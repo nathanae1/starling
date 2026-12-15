@@ -479,6 +479,12 @@ Future<Map<String, dynamic>> buildProtocolVectors() async {
           'auth': false,
           'success_status': 200,
         },
+        'events_fetch': {
+          'method': 'POST',
+          'path': '/events/fetch',
+          'auth': false,
+          'success_status': 200,
+        },
         'events_push': {
           'method': 'POST',
           'path': '/events',

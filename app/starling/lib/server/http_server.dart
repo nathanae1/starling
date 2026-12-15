@@ -184,6 +184,14 @@ Router _buildSocialRouter({
     ),
   );
   router.post(
+    '/events/fetch',
+    eventsFetchHandler(
+      storage: storage,
+      contentKey: contentKey,
+      identityLookup: identityLookup,
+    ),
+  );
+  router.post(
     '/events',
     eventsPushHandler(
       storage: storage,

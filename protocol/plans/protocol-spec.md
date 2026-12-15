@@ -209,8 +209,13 @@ All sync happens over HTTP. The same API is implemented by:
 
 ### Endpoints
 
-**GET /manifest?since={timestamp}&until={timestamp}**
+**GET /manifest?since={timestamp}&until={timestamp}&include_comments=1**
 - Returns a lightweight list of event IDs and timestamps
+- `include_comments=1` (phone only; `include_comments: true` over libp2p):
+  also list the re-distributed events the owner serves (see "Re-distribution"
+  below) so the requester can fetch exactly its diff via `POST /events/fetch`.
+  Without it, only the owner's own events are listed (older clients). A relay
+  stores only its owner's events, so it neither needs nor reads the flag
 - Response: CBOR `{ pubkey, events: [{ id, created_at }], has_older: bool, connection_card_update?: ConnectionCardUpdate }`
 - Used by the requester to determine which events they're missing
 - The optional `connection_card_update` field carries the Owner's latest Connection card to a specific Follower when the Owner has changed endpoints (e.g., added a Relay). The Follower verifies the embedded signature against the Owner's pubkey (known from their `Follow` row) and replaces their stored card. The next `/manifest` request acks the update by including the new card's `created_at` in a `card_seen_at` query parameter; the server clears the pending distribution row on ack.
@@ -231,7 +236,32 @@ Trust model: this is an Envelope-style transport hint, but signed. Followers MUS
   is a serialized EncryptedEvent) — NOT a bare array. Pages are bounded by
   count and cumulative bytes; a truncated page carries the next cursor in the
   Envelope's `extensions["next"]` (`{created_at, id}`)
-- Only returns events from that server/onion's owner
+- Only returns events from that server/onion's owner (plus, on the phone,
+  re-distributed comments — see below)
+- Legacy fallback: the phone serves this newest-first, capped at 500 with no
+  cursor. Current clients use `POST /events/fetch` and only fall back to
+  `since` when a peer answers that route with `404`/`405`
+
+**POST /events/fetch** (id-targeted fetch, STR-03)
+- Body: CBOR `{ ids: [text] }`, at most 200 ids; anything else is `400`
+- Response: the same CBOR **Envelope** as `GET /events` (no `next` cursor),
+  containing exactly the requested ids the server holds and would serve,
+  oldest first by `(created_at, id)`. Unknown or non-servable ids are
+  silently omitted
+- No authentication. The relay also stops at a per-response byte budget. A
+  requester that gets fewer items than ids asked for does not advance its
+  sync cursor, and re-diffs on the next pass
+- libp2p: `/starling/sync/events-fetch/1` (same request/response bytes)
+
+**Re-distribution (phone).** Besides its own events, an owner's phone serves
+two kinds of third-party event it has received:
+- a comment (kind 4) whose `ref` is one of the owner's events;
+- a delete (kind 6) of such a comment, by the comment's own author.
+
+Third-party likes and unlikes are not re-distributed, and chatroom kinds
+(100–103) never are. Receivers accept a third-party event from a followed
+source only under the same two rules, anchored to an event authored by that
+source.
 
 **GET /media/{blake2b_hash}**
 - Returns the encrypted media blob (nonce prepended)

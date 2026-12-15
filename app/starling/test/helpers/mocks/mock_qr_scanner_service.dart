@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import '../qr_scanner_service.dart';
+import 'package:starling/services/qr_scanner_service.dart';
 
 /// In-memory mock used by widget tests. Tests `add` payloads to the
 /// controller to simulate scans; the widget under test reads them via

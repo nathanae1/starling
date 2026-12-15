@@ -48,54 +48,7 @@ final class CryptoServiceProvider
   }
 }
 
-String _$cryptoServiceHash() => r'0d58462786084107e55cab9a337007c6d99a3d48';
-
-@ProviderFor(contentKeyService)
-final contentKeyServiceProvider = ContentKeyServiceProvider._();
-
-final class ContentKeyServiceProvider
-    extends
-        $FunctionalProvider<
-          ContentKeyService,
-          ContentKeyService,
-          ContentKeyService
-        >
-    with $Provider<ContentKeyService> {
-  ContentKeyServiceProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'contentKeyServiceProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$contentKeyServiceHash();
-
-  @$internal
-  @override
-  $ProviderElement<ContentKeyService> $createElement(
-    $ProviderPointer pointer,
-  ) => $ProviderElement(pointer);
-
-  @override
-  ContentKeyService create(Ref ref) {
-    return contentKeyService(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(ContentKeyService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<ContentKeyService>(value),
-    );
-  }
-}
-
-String _$contentKeyServiceHash() => r'e5a059e84dbf336859ec1cc80a195848b61f9cd3';
+String _$cryptoServiceHash() => r'05b5bcf786ca4ae073f9dac3b5b7c049ab3c833b';
 
 @ProviderFor(storageService)
 final storageServiceProvider = StorageServiceProvider._();
@@ -136,7 +89,7 @@ final class StorageServiceProvider
   }
 }
 
-String _$storageServiceHash() => r'4180349da34ceeca8d362aecfdd8707bbb91d0a9';
+String _$storageServiceHash() => r'96ec29ec8d049de40a2e6c4a053ea8a32b122236';
 
 @ProviderFor(torService)
 final torServiceProvider = TorServiceProvider._();
@@ -177,7 +130,59 @@ final class TorServiceProvider
   }
 }
 
-String _$torServiceHash() => r'6a60f20b0aef7d7e85eb959e970dc1e9f7eb6435';
+String _$torServiceHash() => r'9d65c233abbce7c2a2218f548e489bad6ee8e26b';
+
+/// Identity-bound: the graph's [PairwiseContentKeyService].
+
+@ProviderFor(contentKeyService)
+final contentKeyServiceProvider = ContentKeyServiceProvider._();
+
+/// Identity-bound: the graph's [PairwiseContentKeyService].
+
+final class ContentKeyServiceProvider
+    extends
+        $FunctionalProvider<
+          ContentKeyService,
+          ContentKeyService,
+          ContentKeyService
+        >
+    with $Provider<ContentKeyService> {
+  /// Identity-bound: the graph's [PairwiseContentKeyService].
+  ContentKeyServiceProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'contentKeyServiceProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$contentKeyServiceHash();
+
+  @$internal
+  @override
+  $ProviderElement<ContentKeyService> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ContentKeyService create(Ref ref) {
+    return contentKeyService(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ContentKeyService value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ContentKeyService>(value),
+    );
+  }
+}
+
+String _$contentKeyServiceHash() => r'bc35e17a3cc8d1d8ffca595cd81de8e2ae249cea';
 
 /// Plan 11a — libp2p direct-connect tier. Selects the real FFI-backed
 /// bridge on iOS and Android when `kLibp2pEnabled` is true; falls back to
@@ -304,64 +309,12 @@ abstract class _$OnionAddress extends $Notifier<String?> {
   }
 }
 
-@ProviderFor(networkService)
-final networkServiceProvider = NetworkServiceProvider._();
-
-final class NetworkServiceProvider
-    extends $FunctionalProvider<NetworkService, NetworkService, NetworkService>
-    with $Provider<NetworkService> {
-  NetworkServiceProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'networkServiceProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$networkServiceHash();
-
-  @$internal
-  @override
-  $ProviderElement<NetworkService> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  NetworkService create(Ref ref) {
-    return networkService(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(NetworkService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<NetworkService>(value),
-    );
-  }
-}
-
-String _$networkServiceHash() => r'f6bf0f4d4e0db8fda9cf980e02b35c63da50c02b';
-
-/// Default binding is the in-memory mock so tests don't trigger native
-/// channel activity. Production code overrides this in `main.dart` with
-/// the real `MethodChannelMdnsService`.
-
 @ProviderFor(mdnsService)
 final mdnsServiceProvider = MdnsServiceProvider._();
-
-/// Default binding is the in-memory mock so tests don't trigger native
-/// channel activity. Production code overrides this in `main.dart` with
-/// the real `MethodChannelMdnsService`.
 
 final class MdnsServiceProvider
     extends $FunctionalProvider<MdnsService, MdnsService, MdnsService>
     with $Provider<MdnsService> {
-  /// Default binding is the in-memory mock so tests don't trigger native
-  /// channel activity. Production code overrides this in `main.dart` with
-  /// the real `MethodChannelMdnsService`.
   MdnsServiceProvider._()
     : super(
         from: null,
@@ -395,125 +348,16 @@ final class MdnsServiceProvider
   }
 }
 
-String _$mdnsServiceHash() => r'4c871553ae885ba8c6083dd18390f67ff1075fe2';
+String _$mdnsServiceHash() => r'1de8778ad4d4820e900e0783e759f5367e88315e';
 
-/// Runtime-settable slot for the production [WsSignalingService].
-///
-/// Plan 11c: this replaces the previous pattern in `main.dart` that
-/// constructed `WsSignalingService` with a closure over a `late
-/// ProviderContainer`, then handed it back to the container via
-/// `overrideWithValue`. That worked but was fragile — the closure was
-/// captured *before* the container existed, surviving only because Dart
-/// `late` captures by reference.
-///
-/// Now: `main.dart` builds the container, constructs the
-/// `WsSignalingService` against the already-built container, and stores
-/// it here via `set(svc)`. [signalingService] watches this slot and
-/// returns whatever is current.
-
-@ProviderFor(ProductionSignaling)
-final productionSignalingProvider = ProductionSignalingProvider._();
-
-/// Runtime-settable slot for the production [WsSignalingService].
-///
-/// Plan 11c: this replaces the previous pattern in `main.dart` that
-/// constructed `WsSignalingService` with a closure over a `late
-/// ProviderContainer`, then handed it back to the container via
-/// `overrideWithValue`. That worked but was fragile — the closure was
-/// captured *before* the container existed, surviving only because Dart
-/// `late` captures by reference.
-///
-/// Now: `main.dart` builds the container, constructs the
-/// `WsSignalingService` against the already-built container, and stores
-/// it here via `set(svc)`. [signalingService] watches this slot and
-/// returns whatever is current.
-final class ProductionSignalingProvider
-    extends $NotifierProvider<ProductionSignaling, SignalingService?> {
-  /// Runtime-settable slot for the production [WsSignalingService].
-  ///
-  /// Plan 11c: this replaces the previous pattern in `main.dart` that
-  /// constructed `WsSignalingService` with a closure over a `late
-  /// ProviderContainer`, then handed it back to the container via
-  /// `overrideWithValue`. That worked but was fragile — the closure was
-  /// captured *before* the container existed, surviving only because Dart
-  /// `late` captures by reference.
-  ///
-  /// Now: `main.dart` builds the container, constructs the
-  /// `WsSignalingService` against the already-built container, and stores
-  /// it here via `set(svc)`. [signalingService] watches this slot and
-  /// returns whatever is current.
-  ProductionSignalingProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'productionSignalingProvider',
-        isAutoDispose: false,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$productionSignalingHash();
-
-  @$internal
-  @override
-  ProductionSignaling create() => ProductionSignaling();
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(SignalingService? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<SignalingService?>(value),
-    );
-  }
-}
-
-String _$productionSignalingHash() =>
-    r'ea2055da3857eebfdccce1bc319cc5463b1535da';
-
-/// Runtime-settable slot for the production [WsSignalingService].
-///
-/// Plan 11c: this replaces the previous pattern in `main.dart` that
-/// constructed `WsSignalingService` with a closure over a `late
-/// ProviderContainer`, then handed it back to the container via
-/// `overrideWithValue`. That worked but was fragile — the closure was
-/// captured *before* the container existed, surviving only because Dart
-/// `late` captures by reference.
-///
-/// Now: `main.dart` builds the container, constructs the
-/// `WsSignalingService` against the already-built container, and stores
-/// it here via `set(svc)`. [signalingService] watches this slot and
-/// returns whatever is current.
-
-abstract class _$ProductionSignaling extends $Notifier<SignalingService?> {
-  SignalingService? build();
-  @$mustCallSuper
-  @override
-  void runBuild() {
-    final ref = this.ref as $Ref<SignalingService?, SignalingService?>;
-    final element =
-        ref.element
-            as $ClassProviderElement<
-              AnyNotifier<SignalingService?, SignalingService?>,
-              SignalingService?,
-              Object?,
-              Object?
-            >;
-    element.handleCreate(ref, build);
-  }
-}
-
-/// The default fallback is [MockSignalingService] (so the dispatcher,
-/// upgrader, and tests have a consistent backing) until `main.dart`
-/// installs a real [WsSignalingService] via [ProductionSignaling].
+/// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
+/// (and the old one's channels closed) if the identity changes.
 
 @ProviderFor(signalingService)
 final signalingServiceProvider = SignalingServiceProvider._();
 
-/// The default fallback is [MockSignalingService] (so the dispatcher,
-/// upgrader, and tests have a consistent backing) until `main.dart`
-/// installs a real [WsSignalingService] via [ProductionSignaling].
+/// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
+/// (and the old one's channels closed) if the identity changes.
 
 final class SignalingServiceProvider
     extends
@@ -523,16 +367,15 @@ final class SignalingServiceProvider
           SignalingService
         >
     with $Provider<SignalingService> {
-  /// The default fallback is [MockSignalingService] (so the dispatcher,
-  /// upgrader, and tests have a consistent backing) until `main.dart`
-  /// installs a real [WsSignalingService] via [ProductionSignaling].
+  /// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
+  /// (and the old one's channels closed) if the identity changes.
   SignalingServiceProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
         name: r'signalingServiceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -559,7 +402,7 @@ final class SignalingServiceProvider
   }
 }
 
-String _$signalingServiceHash() => r'60d1ab507f1fb20eb944aecec0a488b4602866cc';
+String _$signalingServiceHash() => r'90f3dce332eb44b125457ada0e2e775ba3e9fad0';
 
 @ProviderFor(clock)
 final clockProvider = ClockProvider._();
@@ -601,26 +444,23 @@ final class ClockProvider extends $FunctionalProvider<Clock, Clock, Clock>
 
 String _$clockHash() => r'51dfbf45b6f587fbcfbb074c52c85416118b4ff3';
 
-/// Shared in-memory feed-key cache. Hydrated at launch (main.dart) with
-/// the identity's current key + the keys we've received from each follow,
-/// then mutated by KeyRotationService and the sync engine. Tests get a
-/// fresh empty cache.
+/// Identity-bound: the graph's shared feed-key cache, hydrated with the
+/// identity's current key + each follow's, then mutated by
+/// KeyRotationService and the sync engine.
 
 @ProviderFor(feedKeyCache)
 final feedKeyCacheProvider = FeedKeyCacheProvider._();
 
-/// Shared in-memory feed-key cache. Hydrated at launch (main.dart) with
-/// the identity's current key + the keys we've received from each follow,
-/// then mutated by KeyRotationService and the sync engine. Tests get a
-/// fresh empty cache.
+/// Identity-bound: the graph's shared feed-key cache, hydrated with the
+/// identity's current key + each follow's, then mutated by
+/// KeyRotationService and the sync engine.
 
 final class FeedKeyCacheProvider
     extends $FunctionalProvider<FeedKeyCache, FeedKeyCache, FeedKeyCache>
     with $Provider<FeedKeyCache> {
-  /// Shared in-memory feed-key cache. Hydrated at launch (main.dart) with
-  /// the identity's current key + the keys we've received from each follow,
-  /// then mutated by KeyRotationService and the sync engine. Tests get a
-  /// fresh empty cache.
+  /// Identity-bound: the graph's shared feed-key cache, hydrated with the
+  /// identity's current key + each follow's, then mutated by
+  /// KeyRotationService and the sync engine.
   FeedKeyCacheProvider._()
     : super(
         from: null,
@@ -654,7 +494,7 @@ final class FeedKeyCacheProvider
   }
 }
 
-String _$feedKeyCacheHash() => r'2e97e74cbc64b8a06b7dc0d767bb649815525c32';
+String _$feedKeyCacheHash() => r'2a8fac83663963cad329cbc3d159616d43d08d30';
 
 /// Shared mutex serializing post publication against feed-key rotation
 /// (Plan 13). All post-publish services and the rotation service must

@@ -7,11 +7,11 @@ import 'package:starling/models/models.dart';
 import 'package:starling/models/profile_content.dart';
 import 'package:starling/providers/follow_profile_provider.dart';
 import 'package:starling/providers/own_profile_provider.dart';
-import 'package:starling/providers/service_providers.dart';
 import 'package:starling/services/clock.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/services/storage_service.dart';
+import '../helpers/test_overrides.dart';
 
 class _FixedClock implements Clock {
   const _FixedClock(this.value);
@@ -54,9 +54,7 @@ Future<DriftStorageService> _storageWithIdentity(AppDatabase db) async {
 }
 
 ProviderContainer _container(StorageService storage) {
-  final c = ProviderContainer(
-    overrides: [storageServiceProvider.overrideWithValue(storage)],
-  );
+  final c = ProviderContainer(overrides: [...testOverrides(storage: storage)]);
   addTearDown(c.dispose);
   return c;
 }

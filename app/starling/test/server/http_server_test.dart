@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:starling/server/http_server.dart';
-import 'package:starling/services/mocks/mock_clock.dart';
-import 'package:starling/services/mocks/mock_content_key_service.dart';
-import 'package:starling/services/mocks/mock_crypto_service.dart';
+import '../helpers/mocks/mock_clock.dart';
+import '../helpers/mocks/mock_content_key_service.dart';
+import '../helpers/mocks/mock_crypto_service.dart';
 import 'package:starling/services/storage/database.dart';
 import 'package:starling/services/storage/drift_storage_service.dart';
 import 'package:starling/services/types.dart';

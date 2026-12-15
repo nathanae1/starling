@@ -246,6 +246,29 @@ async fn events_get_contract_params_have_effect() {
     assert_eq!(after, 1, "keyset cursor skips evtA");
 }
 
+#[tokio::test]
+async fn events_fetch_contract() {
+    let v = vectors();
+    let e = endpoint(&v, "events_fetch");
+    assert_eq!(method(e), "POST");
+    assert!(!e["auth"].as_bool().unwrap(), "events_fetch is an unsigned read");
+    let f = fixture();
+    insert_event(&f, "evtA", 100);
+    insert_event(&f, "evtB", 200);
+
+    let body = encode_cbor(&starling_wire::fetch::FetchEventsRequest {
+        ids: vec!["evtB".into(), "missing".into()],
+    });
+    let (status, body) = send(
+        &f.ctx,
+        Request::post(path(e)).body(Body::from(body)).unwrap(),
+    )
+    .await;
+    assert_eq!(status.as_u16(), success(e));
+    let items = cbor_map_field(&body, "items").as_array().unwrap().len();
+    assert_eq!(items, 1, "only the requested, stored id is served");
+}
+
 /// Owner-signed write endpoints: correct method+path+headers succeed with
 /// the pinned status; stripping the auth headers must NOT succeed. The
 /// media_get read is checked between the pushes and the deletes.
