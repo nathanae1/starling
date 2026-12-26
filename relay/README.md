@@ -5,9 +5,9 @@ Starling. It caches an Owner's *encrypted* events and media and serves them
 to Followers over Tor when the Owner's phone is offline. It never decrypts
 anything (zero-knowledge) and never proxies or aggregates across Owners.
 
-It is the "standalone tier" of Starling's self-hosting gradient
-(phone↔phone → old phone → standalone relay). See
-[`app/plans/15-headless-relay.md`](../app/plans/15-headless-relay.md).
+It is the standalone tier of Starling's self-hosting gradient
+(phone↔phone → standalone relay). See [`relay/plans/relay-spec.md`](plans/relay-spec.md)
+and the historical plan [`app/plans/archive/15-headless-relay.md`](../app/plans/archive/15-headless-relay.md).
 
 ## Architecture (R3)
 
@@ -38,15 +38,20 @@ OnionBalance, no C-tor, no supervisord.
 
 ## Endpoints
 
-Per-Owner onion (read = no auth; write = `X-Starling-Pubkey` +
-`X-Starling-Sig`):
+Per-Owner onion (read = no auth; write/owner routes = `X-Starling-Pubkey` +
+`X-Starling-Ts` + `X-Starling-Sig`):
 
-- `GET  /status` — JSON `{pubkey, version, event_count, media_storage_used}`
-- `GET  /manifest?since=&until=` — CBOR `{pubkey, events:[{id,created_at}], has_older}`
-- `GET  /events?since=` — CBOR Envelope of stored EncryptedEvents
+- `GET  /status` — JSON `{pubkey, version, event_count, storage_used, storage_limit, media_storage_used, voice}`
+- `GET  /manifest?since=&until=&until_id=` — CBOR `{pubkey, events:[{id,created_at}], has_older}`
+- `GET  /events?since=&since_id=` — CBOR Envelope of stored EncryptedEvents
+- `POST /events/fetch` — CBOR `{ids:[...]}` (≤200) → CBOR Envelope of requested items
 - `GET  /media/<hash>` — raw encrypted blob
-- `POST /events` — Owner pushes `{items:[{id,payload}]}`
+- `POST /events` — Owner pushes `{items:[{id,payload,type?}]}`
+- `POST /events/delete` — Owner withdraws stored events `{ids:[...]}`
 - `POST /media/<hash>` — Owner pushes a raw blob
+- `POST /media/delete` — Owner withdraws stored media `{hashes:[...]}`
+- `GET  /media-manifest?after=` — Owner-signed CBOR `{hashes, has_older}`
+- `POST /unpair` — Owner ends pairing over the wire (wipes data + drops onion)
 - `POST /voice/rooms` — Owner replaces their blinded voice-slot set (Plan 20)
 - `GET  /ws/voice` — SFU signaling WebSocket (token-authed, no identities)
 
@@ -60,7 +65,7 @@ Admin onion: `POST /pair` only.
 
 ```sh
 cd relay
-cargo test --workspace          # 23 tests; network-Tor tests are #[ignore]'d
+cargo test --workspace          # 139 tests; 3 live-Tor tests are #[ignore]'d
 cargo build --release -p starling-relay
 ```
 

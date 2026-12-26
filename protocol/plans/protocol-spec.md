@@ -8,7 +8,7 @@ The protocol is the contract between all Starling components. It defines how eve
 
 ```
 Event {
-  version:    string       // date-based, e.g. "2026-03-24"
+  version:    string       // date-based, e.g. "2026-04-28"
   id:         string       // blake2b-256(cbor(version + pubkey + created_at + kind + ref + content + media + extensions))
   pubkey:     string       // creator's Ed25519 public key
   created_at: uint64       // unix timestamp (seconds)
@@ -52,15 +52,23 @@ Event kinds are an open enum. Clients MUST store and sync events with unknown ki
 | 4 | Comment | Comment text (UTF-8) | Target post id |
 | 5 | Like | Empty | Target post id |
 | 6 | Delete | Empty | Target event id |
+| 100 | Room Create | JSON: room genesis metadata (event id = `roomId`) | -- |
+| 101 | Room Membership | JSON: signed creator-authored member roster | `roomId` |
+| 102 | Room Message | Message text (UTF-8) | `roomId` |
+| 103 | Room Call Started | JSON: durable call-started record | `roomId` |
+
+*(Kinds `100–103` are room-scoped: encrypted under a membership room key, delivered only to room members, and excluded from feed-broadcast / re-distribution seams.)*
 
 ### Encrypted Event (what gets stored/transmitted)
 
 ```
 EncryptedEvent {
-  pubkey:     string       // plaintext -- needed for routing
-  created_at: uint64       // plaintext -- needed for sync queries
+  pubkey:     string       // plaintext — needed for routing
+  created_at: uint64       // plaintext — needed for sync queries
+  epoch:      uint32       // feed key epoch number
+  msg_seq:    uint64       // per-message key sequence within the epoch (MegOLM-shaped)
   nonce:      bytes[24]    // random, unique per event
-  payload:    bytes        // XChaCha20-Poly1305(feed_key, nonce, serialize(Event))
+  payload:    bytes        // XChaCha20-Poly1305(msg_key, nonce, serialize(Event))
 }
 ```
 
@@ -92,13 +100,13 @@ Identity Key (Ed25519 keypair)
 - Feed key is shared with each follower individually:
   1. Convert both parties' Ed25519 keys to X25519
   2. Perform X25519 Diffie-Hellman to derive shared secret
-  3. `crypto_kdf_derive_from_key(subkey_len=32, subkey_id=1, ctx="starlingkex", key=shared_secret)` using libsodium's BLAKE2b-based KDF, with `info = requester_pubkey || responder_pubkey || timestamp` to ensure unique keys per exchange
+  3. Derive the pairwise exchange key with libsodium's BLAKE2b-based `crypto_kdf` using the 8-byte context `"starfk00"` (domain-separated from the pairwise signaling key context `"starsig0"`, which uses lexicographically sorted pubkeys), binding `requester_pubkey || responder_pubkey || timestamp` so each exchange uses a distinct key
   4. Encrypt feed key with derived key, send to follower
 - On follower removal: generate new feed key, re-encrypt for all remaining followers, distribute on next sync
 
-### Feed Key Ratchet (MegOLM-style)
+### Feed Key Ratchet & Per-Message Keys (MegOLM-shaped)
 
-Feed keys advance forward using a hash ratchet to provide forward secrecy for new followers:
+Feed keys are structured for forward secrecy across epochs and per-message key derivation within an epoch:
 
 ```
 epoch_key_0 = random 256-bit key (generated at identity creation)
@@ -108,35 +116,22 @@ epoch_key_2 = BLAKE2b-256(epoch_key_1 || "starling-ratchet-v1")
 epoch_key_n = BLAKE2b-256(epoch_key_{n-1} || "starling-ratchet-v1")
 ```
 
+Within an epoch, each event's AEAD key is derived from the epoch's chain root and a monotonic sequence number `msg_seq`:
+
+```
+msg_key = BLAKE2b-256(chainRoot || "starling-msg-key-v1" || u64_be(msg_seq))
+```
+
 **How it works:**
-- Each encrypted event includes the epoch number it was encrypted with (stored in the EncryptedEvent alongside existing fields)
-- The owner advances the epoch periodically (e.g., daily or every N posts — implementation decides)
-- When sharing keys with a new follower, the owner sends the **current** epoch key. The follower can derive all future keys but **cannot derive past keys** (the hash is one-way)
-- To grant a new follower access to history, the owner optionally sends older epoch keys during the follow handshake
+- Each `EncryptedEvent` carries `(epoch, msg_seq)` in cleartext so receivers (and the relay) can index by them without decrypting; the relay stores `msg_seq` alongside `created_at` but never derives a key
+- Within-epoch derivation is currently flat (no per-message chain advance); a future forward-secrecy upgrade swaps only the derivation, with no wire format change
+- When sharing keys with a new follower, the owner sends the **current** epoch key. Followers archive prior chain roots in `follow_feed_key_history` so cached content stays decryptable across rotations
 - On unfollow: force-advance to a new random epoch key (not derived from the chain), breaking the ratchet for the removed follower
 
 **Security properties:**
 - A new follower cannot read posts from before they were granted access (unless explicitly given old keys)
 - A removed follower cannot read posts after the epoch advances past the unfollow point
 - A compromised epoch key only exposes content from that epoch forward until the next random re-key
-
-**EncryptedEvent update:**
-```
-EncryptedEvent {
-  pubkey:     string       // plaintext — needed for routing
-  created_at: uint64       // plaintext — needed for sync queries
-  epoch:      uint32       // feed key epoch number
-  msg_seq:    uint64       // per-message key sequence within the epoch (MegOLM-shaped)
-  nonce:      bytes[24]    // random, unique per event
-  payload:    bytes        // XChaCha20-Poly1305(msg_key, nonce, serialize(Event))
-}
-```
-
-`msg_seq` is carried in cleartext so a receiver (and the relay) can index by
-it without decrypting. The per-message AEAD key is derived as
-`BLAKE2b-256(chainRoot ‖ "starling-msg-key-v1" ‖ u64_be(msg_seq))`, so
-`(epoch, msg_seq)` together select the key; the relay stores `msg_seq`
-alongside `created_at` but never derives a key.
 
 ### Nonce Generation
 
@@ -161,7 +156,7 @@ The Envelope is the unit that transports move. All sync, push, and real-time com
 
 ```
 Envelope {
-  version:    string              // protocol version, e.g. "2026-03-24"
+  version:    string              // protocol version, e.g. "2026-04-28"
   items:      EnvelopeItem[]      // one or more typed items
   extensions: Map<string, bytes>  // optional, UNTRUSTED (see trust model)
 }
@@ -334,7 +329,7 @@ Before syncing events, a version check occurs:
 
 ```
 Client -> Server: GET /status
-Server -> Client: { version: "2026-03-24", ... }
+Server -> Client: { version: "2026-04-28", ... }
 ```
 
 If the client supports the server's version, sync proceeds. If not, the client skips this account and warns the user to update.
@@ -374,38 +369,35 @@ Encodes everything needed to reach an account:
     { type: "onion", address: "abc123...xyz.onion" },
     { type: "relay", address: "relay456...xyz.onion" }
   ],
-  capabilities: ["pairwise-v1"]
+  capabilities: ["pairwise-v1", "libp2p-direct-v1"]
 }
 ```
 
 Every endpoint is `{ type, address }`. The relay endpoint is a Tor
 `.onion` (the relay is Tor-only in v1), NOT a clearnet URL; Followers rank it
-below every phone↔phone tier and use it only when the phone is unreachable.
+below every phone↔phone tier (LAN → `libp2p-direct` → Tor) and use it only
+when the phone is unreachable.
 
-The `capabilities` field advertises what the peer supports. v1 clients advertise `["pairwise-v1"]`. Future capabilities (e.g., `"mls-v1"`, `"media-streaming-v1"`) are added as they ship. During handshake, peers compute the intersection of capabilities to determine which protocols to use. Peers with no `capabilities` field are assumed to be pre-v1 and treated as `["pairwise-v1"]`.
+The `capabilities` field advertises what the peer supports. Current clients advertise `["pairwise-v1", "libp2p-direct-v1"]` (and `"relay-voice-v1"` when paired with a voice-enabled relay). Future capabilities (e.g., `"mls-v1"`, `"media-streaming-v1"`) are added as they ship. During handshake, peers compute the intersection of capabilities to determine which protocols to use. Peers with no `capabilities` field are assumed to be pre-v1 and treated as `["pairwise-v1"]`.
 
 - Serialized as CBOR, then base64url-encoded for QR codes and links
-- QR code contains: `starling://connect?card={base64url_encoded_card}`
-- Share link: `https://starling.link/connect?card={base64url_encoded_card}` (deeplinks to app)
+- QR code / current invite link: `starling://connect?card={base64url_encoded_card}`
+- Planned Universal Link: `https://starlingsocial.org/connect#card={base64url_encoded_card}` (fragment payload — never sent to the web server)
 
-## Hole-Punch Signaling (via Tor)
+## Direct WAN Upgrade (`libp2p-direct`, via Tor Signaling)
 
-When two peers connect via Tor, they can attempt to upgrade to a direct WAN connection:
+When two peers advertising `"libp2p-direct-v1"` are not on the same LAN, they can upgrade from Tor to a direct QUIC/IPv6 WAN connection without any third-party STUN or relay servers:
 
-1. Requester connects to the target's `.onion` address
-2. Both peers discover their own public IP:port via STUN (using configurable STUN servers, defaulting to well-known public servers)
-3. Peers exchange their public IP:port over the Tor connection (small payload, latency acceptable)
-4. Both attempt simultaneous TCP or UDP open to each other's public endpoint
-5. If hole-punch succeeds: subsequent data (event/media fetches) flows over the direct connection
-6. If hole-punch fails: all data flows over Tor as fallback
+1. Each phone enumerates its global IPv6 interface addresses locally via `if-watch` inside `starling_bridge` (`rust-libp2p`, QUIC + Noise + yamux) — no STUN servers and no DCUtR hole-punching
+2. Over the pairwise-encrypted Tor signaling channel (`WsSignalingService`, KDF context `"starsig0"`), peers exchange their current `libp2p-connect-v1` PeerId and global IPv6 QUIC multiaddrs
+3. The dialing peer opens a direct QUIC stream (`/starling/sync/events-fetch/1`, manifest, media) to the target's IPv6 address
+4. If the direct dial fails (e.g., either peer lacks global IPv6 or carrier firewall drops inbound UDP), sync seamlessly falls back to the peer's Tor `.onion` endpoint (and then to their relay `.onion`, if configured)
 
-This is an optimization, not a requirement. The sync protocol works identically over Tor or a direct connection — hole-punching just reduces latency for the data transfer phase.
-
-**STUN servers:** The app ships with a default list of public STUN servers (e.g., Google, Cloudflare). Users can configure their own. The STUN server learns the device's public IP (which it already sees from the connection) but nothing about Starling, content, or identity. This is the only interaction with external infrastructure and it's optional — Tor-only mode works without it.
+This is an optimization, not a requirement. Because it relies on local interface enumeration rather than external STUN servers, it introduces zero third-party infrastructure.
 
 ## Versioning
 
-- Every event carries a `version` string (date-based, e.g. `"2026-03-24"`)
+- Every event carries a `version` string (date-based, e.g. `"2026-04-28"`)
 - The `/status` endpoint reports the server's protocol version
 - Clients MUST handle unknown event kinds gracefully (skip, don't crash)
 - Clients MUST handle events from newer versions gracefully (skip unknown fields)

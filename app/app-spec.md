@@ -15,31 +15,32 @@ The Flutter app is the core of Starling. It's the client, the server, the key ma
 ## Architecture
 
 ```
-+--------------------------------------------------+
-|                    UI Layer                        |
-|  Feed  |  Profile  |  Compose  |  Settings        |
-+--------------------------------------------------+
-|                  App Logic                         |
-|  Sync Engine  |  Post Creation  |  Follow Mgr     |
-+--------------------------------------------------+
-|              Service Interfaces                    |
-|  CryptoService  |  TorService  |  StorageService  |
-+--------------------------------------------------+
-|              FFI Implementations                   |
-|  libsodium      |  Arti        |  SQLCipher       |
-+--------------------------------------------------+
-|               Platform Layer                       |
-|  OS Keychain  |  Filesystem  |  Network            |
-+--------------------------------------------------+
++--------------------------------------------------------------+
+|                          UI Layer                            |
+|  Feed  |  Friends  |  Rooms  |  You   (+ Compose FAB)        |
++--------------------------------------------------------------+
+|                         App Logic                            |
+|  Sync Engine  |  Post Creation  |  Follow Mgr  |  Voice/Rooms|
++--------------------------------------------------------------+
+|                     Service Interfaces                       |
+|  CryptoService | TorService | Libp2pService | StorageService |
++--------------------------------------------------------------+
+|                     Native / FFI Layer                       |
+|  sodium (v4)   | starling_bridge (Arti+libp2p) | sqlite3mc   |
++--------------------------------------------------------------+
+|                      Platform Layer                          |
+|  OS Keychain  |  Filesystem  |  mDNS / CameraX / AVFoundation|
++--------------------------------------------------------------+
 ```
 
 ### Native Interop Boundary
 
-All native library interop is isolated behind abstract Dart interfaces from day one. Each service has an abstract class defining the contract and an FFI implementation behind it:
+All native library interop is isolated behind abstract Dart interfaces from day one. Each service has an abstract class defining the contract and an FFI or native implementation behind it:
 
-- **`CryptoService`** — keypair generation, signing, verification, encryption, decryption, key exchange. Implemented via libsodium FFI.
-- **`TorService`** — onion service lifecycle, circuit management, outbound connections via Tor. Implemented via Arti FFI.
-- **`StorageService`** — encrypted database operations, queries, migrations. Implemented via SQLCipher FFI.
+- **`CryptoService`** — keypair generation, signing, verification, encryption, decryption, key exchange. Implemented via libsodium (`sodium` v4 native assets).
+- **`TorService`** — onion service lifecycle, circuit management, outbound connections via Tor. Implemented via Arti in `native/starling_bridge/`.
+- **`Libp2pService`** — direct WAN IPv6/QUIC transport (`rust-libp2p` + `if-watch`). Implemented alongside Arti in the merged `native/starling_bridge/` crate.
+- **`StorageService`** — encrypted database operations, queries, migrations. Implemented via `drift` over `sqlite3mc` (SQLCipher v4 mode).
 
 App logic and UI depend only on the abstract interfaces, never on FFI types or native pointers directly. This provides:
 - **Testability**: mock implementations for unit tests without native libraries
@@ -77,7 +78,9 @@ Abstract `CryptoService` interface. Default implementation wraps libsodium via F
 **Nonces:** All nonces are random (24 bytes from a CSPRNG). Never derived from content. This avoids nonce reuse if the same content is posted twice.
 
 **Key exchange:**
-- `derive_shared_key(my_x25519, their_x25519) -> symmetric_key` — X25519 DH + libsodium `crypto_kdf` (BLAKE2b-based) with context `"starlingkex"` and info = `requester_pubkey || responder_pubkey || timestamp`
+- `derive_shared_key(my_x25519, their_x25519) -> symmetric_key` — X25519 DH + libsodium `crypto_kdf` (BLAKE2b-based) with 8-byte context `"starfk00"` and `requester_pubkey || responder_pubkey || timestamp`
+- `derive_signaling_key(my_secret, their_pubkey) -> symmetric_key` — X25519 DH + `crypto_kdf` with 8-byte context `"starsig0"` and lexicographically sorted pubkeys (used for pairwise ephemeral signaling)
+- Per-message AEAD keys are derived from the epoch chain root as `BLAKE2b-256(chainRoot || "starling-msg-key-v1" || u64_be(msg_seq))`; receivers archive prior chain roots in `follow_feed_key_history` so cached posts remain decryptable across rotations
 - `encrypt_feed_key(feed_key, shared_key) -> encrypted_feed_key`
 - `decrypt_feed_key(encrypted_feed_key, shared_key) -> feed_key`
 
@@ -90,12 +93,15 @@ A lightweight HTTP server running inside the app. Serves your own content to pee
 
 - Built with Dart `shelf` package
 - Endpoints:
-  - `GET /manifest?since=T&until=T` — returns list of event IDs + timestamps this device has for its own pubkey
-  - `GET /events?since=T` — returns encrypted events
+  - `GET /manifest?since=T&until=T&include_comments=1` — returns list of event IDs + timestamps this device serves (own events + re-distributed comments/deletes when requested)
+  - `POST /events/fetch` — id-targeted fetch (`{ ids: [...] }`, up to 200) returning a CBOR `Envelope`
+  - `GET /events?since=T` — legacy fallback returning encrypted events in a CBOR `Envelope`
+  - `POST /events` — receive inbound pushed events (comments, likes, room items)
   - `GET /media/{blake2b_hash}` — returns encrypted media blob
   - `GET /status` — health check, pubkey, protocol version
   - `POST /follow-request` — receive inbound follow requests
-- Only serves content for the device owner's pubkey
+  - `POST /follow-accept` — receive follow acceptance with encrypted feed key
+  - `GET /ws/signal` — pairwise-encrypted WebSocket signaling (direct WAN upgrade, voice calls)
 - Listens on a random high port
 
 **LAN exposure:**
@@ -118,8 +124,9 @@ Manages outbound connections to peers.
 
 **Connection resolution (per followed account):**
 1. Check if target is on LAN (mDNS cache) — always tried first, fastest
-2. Try relay endpoint (if listed in their connection card)
-3. Fall back to Tor onion endpoint
+2. Try `libp2p-direct` (direct QUIC/IPv6 WAN upgrade signaled over Tor, if supported by both peers)
+3. Try the peer's Tor onion endpoint (phone-to-phone)
+4. Fall back to their relay `.onion` endpoint (if listed in their connection card and the phone is unreachable)
 
 **Sync engine:**
 
@@ -128,7 +135,7 @@ Sync runs on app open and on pull-to-refresh. It's the primary way content flows
 1. Build want list: for each followed pubkey, what events are we missing within the **sync window** (default 30 days)?
 2. Discover reachable endpoints: mDNS scan + connection card endpoints for each followed account
 3. For each reachable endpoint, exchange manifests: lightweight list of event IDs within the sync window
-4. Pull events we're missing — prefer fastest source (LAN > relay > Tor)
+4. Pull events we're missing via `POST /events/fetch` — prefer phone-to-phone paths in speed order (LAN > `libp2p-direct` > Tor > relay)
 5. Decrypt, verify signatures, store locally
 
 **Sync window**: Only recent content syncs automatically. Older content exists on the author's device or relay but isn't fetched unless the user explicitly requests it. This keeps storage bounded and sync fast.
@@ -143,7 +150,7 @@ The manifest is a lightweight list of event IDs. The requester compares against 
 
 **Sync concurrency:**
 - Max 5 parallel peer connections
-- Process peers in order of expected speed (LAN first, then relay, then Tor)
+- Process peers in order of expected speed (LAN first, then `libp2p-direct`, then Tor, then relay)
 - Deduplicate: if we already have an event, don't fetch it again
 
 **Media fetching:**
@@ -164,11 +171,11 @@ The manifest is a lightweight list of event IDs. The requester compares against 
 
 ## Local Storage
 
-### SQLCipher Database
+### Encrypted SQLite Database (`sqlite3mc`)
 
-Encrypted SQLite database. Key derived from a random 256-bit key stored in OS keychain.
+Encrypted SQLite database via Drift over `sqlite3mc` (SQLCipher v4 mode, configured by the `sqlite3` native asset hook). Key is a random 256-bit key stored in OS keychain and passed via `PRAGMA key`. Currently at **schema v13** (the conceptual core tables below omit auxiliary tables such as `follow_feed_key_history`, `paired_relay`, `pending_card_distributions`, `rooms`, `room_members`, and `room_key_history` — see `lib/services/storage/database.dart` for the full schema).
 
-**Tables:**
+**Core tables:**
 
 ```sql
 -- Your identity
@@ -180,13 +187,12 @@ CREATE TABLE identity (
     created_at      INTEGER NOT NULL
 );
 
--- People you follow
+-- People you follow (display_name / avatar_hash dropped in schema v10;
+-- resolved from the peer's latest kind=2 profile event)
 CREATE TABLE follows (
     pubkey          TEXT PRIMARY KEY,
-    display_name    TEXT,
-    avatar_hash     TEXT,
-    connection_card TEXT NOT NULL,   -- JSON: pubkey + endpoints
-    feed_key        BLOB NOT NULL,  -- their current feed key (encrypted by SQLCipher)
+    connection_card TEXT NOT NULL,   -- CBOR/JSON: pubkey + endpoints + capabilities
+    feed_key        BLOB NOT NULL,   -- their current feed key (encrypted by sqlite3mc)
     last_synced_at  INTEGER DEFAULT 0,
     status          TEXT DEFAULT 'active'  -- active, blocked
 );
@@ -309,8 +315,8 @@ CREATE TABLE outbound_queue (
 
 ### Settings
 - Recovery phrase (re-show)
-- Relay configuration (Phase 2)
-- Storage management (cache size, clear cache)
+- Relay pairing & status (standalone Rust relay — pair via QR, unpair, push status)
+- Storage management (cache size, clear cache, export data)
 - Tor status (on/off, .onion address)
 - Network status (peers reachable, sync stats)
 - About / version
@@ -335,46 +341,50 @@ Bottom tab bar with four destinations — **Feed · Friends · Rooms · You** �
 - Content arrives reliably when the app is open and the author (or their relay) is reachable
 - Content may arrive in the background on Android (15-min polling or foreground service)
 - Content will NOT arrive reliably in the background on iOS
-- A spare-device relay makes your content available 24/7 regardless of your main phone being on
+- An optional standalone Rust relay makes your content available 24/7 regardless of your phone being on
 - The async model is intentional: this is not designed to be addictive or demand constant attention
 
 ## Tech Stack
 
 - **Framework**: Flutter (Dart)
-- **HTTP server**: `shelf` package
-- **Database**: SQLCipher via `drift` with SQLCipher
-- **Crypto**: libsodium via direct FFI
-- **Tor**: Arti via FFI (Rust -> C -> Dart)
-- **mDNS**: `multicast_dns` package
-- **QR**: `mobile_scanner` (read) + `qr_flutter` (generate)
+- **HTTP server**: `shelf` + `shelf_router` + `shelf_web_socket`
+- **Database**: `drift` over `sqlite3mc` (SQLCipher v4 mode via Dart native asset hook)
+- **Crypto**: libsodium via `sodium` Dart package v4 (native asset build hooks)
+- **Tor & direct WAN**: Arti (Tor) + `rust-libp2p` (IPv6 QUIC) via the merged `native/starling_bridge/` Rust FFI crate
+- **Voice**: `flutter_webrtc` (serverless mesh, plus opt-in relay SFU in Plan 20)
+- **mDNS**: Bespoke platform channel (`NWBrowser`/`NWListener` on iOS, `NsdManager` on Android)
+- **QR**: Bespoke AVFoundation/CameraX+ZXing scanner + `qr_flutter` (generate)
 - **Serialization**: CBOR (`cbor` package)
 - **Image**: `image` package for compression/resizing
 - **State management**: Riverpod (`flutter_riverpod` + `riverpod_generator`)
 
-## MVP Scope
+## Scope & Status
 
-Phase 1 — what ships first:
+**Built (v1 target):**
 1. Identity generation + recovery phrase backup
-2. Profile creation (name, avatar)
+2. Profile creation (name, avatar, bio)
 3. Post photos with captions
 4. Invite links + QR code scanning for follow flow
-5. Follow handshake with key exchange
+5. Follow handshake with X25519 key exchange
 6. LAN sync (mDNS discovery + local HTTP + manifest exchange)
-7. Tor onion service for WAN sync
-8. Chronological feed with lazy media loading
-9. Encrypted local storage
-10. Comments and reactions on posts
-11. Feed key rotation on unfollow
-12. Spare-device relay: turn an old phone into a personal always-on server
+7. Direct WAN (`libp2p-direct` over IPv6 QUIC) + Tor onion service (Arti)
+8. Chronological feed with lazy media loading + on-demand backfill
+9. Encrypted local storage (`sqlite3mc`), data export, retention + Save
+10. Comments and likes on posts
+11. Feed key rotation on unfollow + card update fan-out
+12. Background sync (Android WorkManager / optional foreground service, iOS BGTaskScheduler)
+13. Standalone Rust relay pairing, push, delete sync, and unpair (`relay/`)
+14. Serverless WebRTC voice rooms (mesh, cap 4) + durable chatrooms (gated behind `kChatroomsEnabled = false`)
 
-**Deferred to Phase 2**: Multi-device pairing, standalone Rust relay binary, direct WAN hole-punching, DMs, video, media cache management UI.
+**In progress:** Relay-hosted SFU voice client (`app/plans/20-relay-hosted-voice.md`, Phases C–F).
+**Deferred to Phase 2:** Room-scoped pull convergence (Plan 17 Phase H), multi-device pairing, direct messages, desktop Starling, video.
 
 ## Failure Modes
 
 | Scenario | What happens | Mitigation |
 |---|---|---|
-| Alice posts, closes app. Bob opens later, Alice offline. | Bob doesn't get Alice's post until Alice (or her relay) comes online. | Transparent UX: "Waiting for Alice's device..." Spare-device relay solves this. The async model sets expectations correctly. |
-| Two friends, rarely online at same time | Content delayed until overlap window. | Worst case for phone-only. Spare-device relay is the answer. LAN sync when physically together covers some of it. |
+| Alice posts, closes app. Bob opens later, Alice offline. | Bob doesn't get Alice's post until Alice (or her relay) comes online. | Transparent UX: "Waiting for Alice's device..." An optional standalone relay solves this. The async model sets expectations correctly. |
+| Two friends, rarely online at same time | Content delayed until overlap window. | Worst case for phone-only. A standalone relay is the answer. LAN sync when physically together covers some of it. |
 | Friend group of 10, most active daily | Someone with the latest posts is almost always reachable. Content propagates quickly. | Best case. Design for it. |
 | New follower wants historical content | Only last 30 days sync automatically. | "Load older posts" on profile. Backfill fetches from author's endpoint in pages. |
 | Author's media unreachable | Post shows in feed with placeholder. | "Tap to load when available." Media retried on next sync with author. |
