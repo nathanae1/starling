@@ -41,12 +41,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"
 # The Tor core (TorClient + onion service + SOCKS listener) lives in the
 # shared `starling-arti` crate, consumed by both this FFI bridge and the
 # headless relay (Plan 15). It owns the arti/tor version pins
-# (arti-client, tor-hsservice/-hsrproxy/-rtcompat/-socksproto, safelog)
-# and the `libsqlite3-sys 0.35 bundled` dep that
-# forces vendored SQLite — required because the Android NDK sysroot ships
-# no libsqlite3 (Cargo feature unification flips the single instance in
-# the tree to `bundled`). The `socks` feature (default-on) gives the phone
-# its in-process SOCKS5 listener.
+# (Arti 2.9.0 / arti-client 0.49, tor-hsservice/-hsrproxy/-rtcompat/-socksproto,
+# safelog 0.10, rustls 0.23 with the `ring` CryptoProvider) and the
+# `libsqlite3-sys 0.40 bundled` dep (matching `tor-dirmgr 0.49`'s `rusqlite
+# 0.42`) that forces vendored SQLite — required because the Android NDK
+# sysroot ships no libsqlite3 (Cargo feature unification flips the single
+# instance in the tree to `bundled`). The `socks` feature (default-on)
+# gives the phone its in-process SOCKS5 listener.
 starling-arti = { path = "../../../../relay/crates/starling-arti" }
 
 # --- libp2p (used only by src/p2p/) ---
