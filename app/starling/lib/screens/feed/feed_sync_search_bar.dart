@@ -64,7 +64,9 @@ class _FeedSyncSearchBarState extends ConsumerState<FeedSyncSearchBar> {
   /// `syncStatusProvider` folds back into this row, so we swallow them here.
   Future<void> _retrySync() async {
     try {
-      await ref.read(syncControllerProvider.notifier).syncNow();
+      await ref
+          .read(syncControllerProvider.notifier)
+          .syncNow(userInitiated: true);
     } catch (_) {
       // Surfaced via the status row itself.
     }

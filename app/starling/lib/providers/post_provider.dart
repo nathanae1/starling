@@ -24,13 +24,24 @@ PostService postService(Ref ref) {
     clock: ref.watch(clockProvider),
     identityLookup: () => ref.read(identityControllerProvider.future),
     fanout: ref.watch(postFanoutServiceProvider),
-    // Plan 15: mirror each freshly-published event to the paired relay
-    // (if any). Best-effort — the coordinator no-ops when no relay is
-    // paired or Tor isn't ready.
-    onPublished: (signed, bytes) async {
+    // Plan 15 + Wave 1 (#6): mirror each freshly-published event to the paired
+    // relay (if any), forwarding iOS 26 BGContinuedProcessingTask cancellation
+    // and upload progress. Best-effort — the coordinator no-ops when no relay
+    // is paired or Tor isn't ready.
+    onPublishedWithProgress: (
+      signed,
+      bytes, {
+      isCancelled,
+      onProgress,
+    }) async {
       try {
         final coord = await relayPush;
-        await coord?.pushPublished(signed, bytes);
+        await coord?.pushPublished(
+          signed,
+          bytes,
+          isCancelled: isCancelled,
+          onProgress: onProgress,
+        );
       } catch (_) {
         // Best-effort; the next reconcile pass heals a missed mirror.
       }

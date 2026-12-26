@@ -61,7 +61,7 @@ class _FeedList extends ConsumerWidget {
         try {
           await ref
               .read(syncControllerProvider.notifier)
-              .syncNow()
+              .syncNow(userInitiated: true)
               .timeout(const Duration(seconds: 6));
         } catch (_) {
           // Sync errors (and the timeout) are surfaced through
