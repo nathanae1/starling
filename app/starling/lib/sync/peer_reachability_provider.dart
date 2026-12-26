@@ -21,12 +21,26 @@ PeerReachabilityMonitor peerReachabilityMonitor(Ref ref) {
   // monitor treats that as "Tor unavailable for now."
   TorHttpClient? cachedTorClient;
   int cachedSocksPort = 0;
+  void dropTorClient() {
+    cachedTorClient?.close();
+    cachedTorClient = null;
+    cachedSocksPort = 0;
+  }
+
+  // Tear down pooled Tor tunnels immediately when Tor shuts down.
+  ref.listen<String?>(onionAddressProvider, (_, next) {
+    if (next == null) dropTorClient();
+  });
+
   http.Client? torLookup() {
     final tor = ref.read(torServiceProvider);
     final port = tor.socksPort;
-    if (port == 0) return null;
+    if (port == 0) {
+      dropTorClient();
+      return null;
+    }
     if (port != cachedSocksPort) {
-      cachedTorClient?.close();
+      dropTorClient();
       cachedTorClient = TorHttpClient(socksHost: '127.0.0.1', socksPort: port);
       cachedSocksPort = port;
     }
@@ -45,7 +59,7 @@ PeerReachabilityMonitor peerReachabilityMonitor(Ref ref) {
   ref.onDispose(() {
     monitor.stop();
     lanClient.close();
-    cachedTorClient?.close();
+    dropTorClient();
   });
 
   return monitor;

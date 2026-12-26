@@ -68,19 +68,33 @@ FollowService followService(Ref ref) {
   // when the port changes (rare — only across `tor.shutdown()`+`init`).
   TorHttpClient? cachedTorClient;
   int cachedSocksPort = 0;
+  void dropTorClient() {
+    cachedTorClient?.close();
+    cachedTorClient = null;
+    cachedSocksPort = 0;
+  }
+
+  // Tear down pooled Tor tunnels immediately when Tor shuts down.
+  ref.listen<String?>(onionAddressProvider, (_, next) {
+    if (next == null) dropTorClient();
+  });
+
   http.Client? torClientLookup() {
     final tor = ref.read(torServiceProvider);
     final port = tor.socksPort;
-    if (port == 0) return null;
+    if (port == 0) {
+      dropTorClient();
+      return null;
+    }
     if (port != cachedSocksPort) {
-      cachedTorClient?.close();
+      dropTorClient();
       cachedTorClient = TorHttpClient(socksHost: '127.0.0.1', socksPort: port);
       cachedSocksPort = port;
     }
     return cachedTorClient;
   }
 
-  ref.onDispose(() => cachedTorClient?.close());
+  ref.onDispose(dropTorClient);
 
   return FollowService(
     crypto: crypto,
