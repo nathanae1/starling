@@ -313,7 +313,44 @@ udp_port             = 0      # 0 = OS-assigned per boot; set explicitly to port
 advertised_addrs     = []     # extra ICE host candidates ("ip" or "ip:port")
 max_participants     = 12     # per-call ceiling, 2..=24
 max_concurrent_calls = 4      # live calls across all owners
+
+[quic_relay]                  # Blind MASQUE CONNECT-UDP proxy — OFF by default (Wave 3 #10)
+enabled                = false
+udp_port               = 0        # clearnet UDP port for HTTP/3 MASQUE CONNECT-UDP
+# advertised_ip        = ""       # optional public IP for wildcard symmetric-NAT binds
+max_sessions           = 64       # global concurrent CONNECT-UDP tunnel cap
+max_sessions_per_owner = 16       # per-owner concurrent tunnel cap
+max_bytes_per_sec      = 5242880  # per-session throughput cap (5 MiB/s)
+idle_timeout_secs      = 120      # reclaim idle tunnels
 ```
+
+## Blind QUIC Relay (MASQUE `CONNECT-UDP`) — Wave 3 (#10)
+
+When `[quic_relay] enabled = true`, the relay opens one opt-in clearnet UDP
+port running HTTP/3 MASQUE `CONNECT-UDP` (RFC 9298, ALPN `h3`) alongside its
+store-and-forward onions. Peers behind dual symmetric IPv4-only NATs can
+exchange opaque end-to-end encrypted QUIC packets through the relay with
+sub-second latency and migrate to a direct P2P path whenever one validates.
+
+- **Zero-knowledge**: `starling-relay-quic` only forwards opaque UDP/QUIC
+  datagrams and links no content-AEAD crates (enforced by
+  `starling-relay-http/tests/zero_knowledge.rs`, which also keeps `quinn` and
+  `starling-relay-quic` isolated from the store-and-forward crates).
+- **Access control & SSRF protection**: every `CONNECT-UDP` request must
+  present a valid owner-scoped `Authorization: Bearer <token>` (verified in
+  constant time against `BLAKE2b-256` hashes; unpaired owners' tokens and live
+  tunnels are revoked immediately). Non-public target IPs (loopback, RFC1918,
+  link-local, CGNAT, ULA) are rejected with `403`, preventing open-proxy or
+  SSRF abuse.
+- **Dual symmetric NAT rendezvous**: supports both standard RFC 9298 fixed
+  targets (`/.well-known/masque/udp/<host>/<port>/`) and wildcard bind
+  (`/.well-known/masque/udp/*/*/` returning `proxy-public-address`) so two
+  phones behind symmetric NATs can rendezvous through a single self-hosted
+  relay.
+- **Self-signed cert pinning**: the relay persists a self-signed TLS
+  certificate under `<data_dir>/quic_relay_cert.der` and exposes its base64url
+  SHA-256 fingerprint for pinning in `ConnectionCard` `quic_relay` endpoints
+  (no CA or domain name required).
 
 Every field is overridable with `STARLING_RELAY_<UPPER_SNAKE>`. Unparseable
 numeric overrides, unknown TOML keys, and out-of-range values fail loudly at

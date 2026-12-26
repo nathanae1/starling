@@ -10,6 +10,7 @@ import '../services/mdns_service.dart';
 import '../services/storage_service.dart';
 import '../services/tor_service.dart';
 import '../services/types.dart';
+import '../services/wifi_aware_service.dart';
 import 'concurrency.dart';
 
 /// Per-transport reachability state. Probes drive the transitions:
@@ -79,11 +80,13 @@ class PeerReachabilityMonitor {
     required http.Client lanProbeClient,
     required http.Client? Function() torProbeClient,
     required Clock clock,
+    WifiAwareService? wifiAware,
     Duration probeInterval = const Duration(seconds: 60),
     Duration probeTimeout = const Duration(seconds: 5),
     Duration torProbeTimeout = const Duration(seconds: 15),
     Duration firstCallWindow = const Duration(seconds: 5),
   }) : _mdns = mdns,
+       _wifiAware = wifiAware,
        _tor = tor,
        _storage = storage,
        _lanProbeClient = lanProbeClient,
@@ -95,6 +98,7 @@ class PeerReachabilityMonitor {
        _firstCallWindow = firstCallWindow;
 
   final MdnsService _mdns;
+  final WifiAwareService? _wifiAware;
   final TorService _tor;
   final StorageService _storage;
   final http.Client _lanProbeClient;
@@ -153,6 +157,7 @@ class PeerReachabilityMonitor {
 
   Timer? _periodicTimer;
   StreamSubscription<Map<String, LanPeer>>? _mdnsSub;
+  StreamSubscription<Map<String, LanPeer>>? _wifiAwareSub;
   bool _running = false;
 
   Stream<Map<String, PeerReachability>> get stateStream => _stateCtrl.stream;
@@ -169,6 +174,11 @@ class PeerReachabilityMonitor {
       // "peer disappeared" without waiting for the next periodic tick.
       unawaited(_probeAll(transports: const [PeerTransport.lan]));
     });
+    _wifiAwareSub = _wifiAware?.peers.listen((_) {
+      // Wi-Fi Aware proximity topology changed: re-probe LAN tier so nearby
+      // router-free peers promote into LAN reachability immediately.
+      unawaited(_probeAll(transports: const [PeerTransport.lan]));
+    });
     _periodicTimer = Timer.periodic(_probeInterval, (_) {
       unawaited(_probeAll());
     });
@@ -181,6 +191,8 @@ class PeerReachabilityMonitor {
     _periodicTimer = null;
     await _mdnsSub?.cancel();
     _mdnsSub = null;
+    await _wifiAwareSub?.cancel();
+    _wifiAwareSub = null;
     for (final t in _backoffTimers.values) {
       t.cancel();
     }
@@ -444,7 +456,8 @@ class PeerReachabilityMonitor {
     Follow? follow,
   ) {
     if (transport == PeerTransport.lan) {
-      final peer = _mdns.currentPeers()[pubkey];
+      final peer =
+          _mdns.currentPeers()[pubkey] ?? _wifiAware?.currentPeers()[pubkey];
       if (peer == null) return null;
       return 'http://${peer.host}:${peer.port}';
     }

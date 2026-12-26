@@ -59,13 +59,16 @@ void main() {
     });
 
     test(
-      'defaults capabilities advertise pairwise-v1 and libp2p-direct-v1',
+      'defaults capabilities advertise pairwise-v1, quic-direct-v1, and libp2p-direct-v1',
       () {
-        // Plan 11a — new ConnectionCards default-advertise libp2p-direct
-        // alongside the original pairwise-v1 so DCUtR upgrades opt in by
-        // default for any peer issued a card after this change.
+        // Wave 2 (#7) — new ConnectionCards advertise raw-quinn direct
+        // transport (`quic-direct-v1`) alongside `pairwise-v1` and backward-
+        // compatible `libp2p-direct-v1`.
         const card = ConnectionCard(pubkey: 'pk');
-        expect(card.capabilities, equals(['pairwise-v1', 'libp2p-direct-v1']));
+        expect(
+          card.capabilities,
+          equals(['pairwise-v1', 'quic-direct-v1', 'libp2p-direct-v1']),
+        );
       },
     );
 
@@ -77,6 +80,28 @@ void main() {
         cbor.decode(bytes) as Map<dynamic, dynamic>,
       );
       expect(decoded.capabilities, equals(['pairwise-v1']));
+    });
+
+    test('QuicRelayEndpoint round-trips through Endpoint and ConnectionCard', () {
+      const qr = QuicRelayEndpoint(
+        relayAddr: '203.0.113.10:4433',
+        certFingerprint: 'abcDEF123_-456',
+        bearerToken: 'deadbeef01234567',
+      );
+      final card = ConnectionCard(
+        pubkey: 'pk',
+        endpoints: [
+          const Endpoint(type: 'onion', address: 'abc.onion'),
+          qr.toEndpoint(),
+        ],
+      );
+      final decoded = ConnectionCard.fromBytes(card.toBytes());
+      final parsed = QuicRelayEndpoint.tryParse(decoded.endpoints[1]);
+      expect(parsed, isNotNull);
+      expect(parsed!.relayAddr, '203.0.113.10:4433');
+      expect(parsed.certFingerprint, 'abcDEF123_-456');
+      expect(parsed.bearerToken, 'deadbeef01234567');
+      expect(QuicRelayEndpoint.tryParse(decoded.endpoints[0]), isNull);
     });
   });
 }

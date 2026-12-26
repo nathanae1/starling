@@ -68,7 +68,7 @@ final class PeerReachabilityMonitorProvider
 }
 
 String _$peerReachabilityMonitorHash() =>
-    r'ae5a96ceb14f8ed6d927166bd4b16ec291cbc6d6';
+    r'6e5b8cd3a20f27953bd92daa31a102255b8a96f5';
 
 /// Live reachability state keyed by pubkey. Seeded with the monitor's
 /// current snapshot so first build doesn't flash empty before the stream

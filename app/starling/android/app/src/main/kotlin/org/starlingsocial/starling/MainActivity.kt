@@ -12,6 +12,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(QrScannerPlugin())
         flutterEngine.plugins.add(MdnsPlugin())
+        flutterEngine.plugins.add(WifiAwarePlugin())
 
         // FLAG_SECURE toggle for the recovery-phrase screens: blocks
         // screenshots and hides the app in the recents switcher while set.

@@ -81,11 +81,12 @@ const VOICE_DENYLIST: &[&str] = &[
     "webrtc-audio-processing",
 ];
 
-/// Crates that must keep the WebRTC/SRTP stack OUT of their dependency
-/// trees. If one of these ever depends on the voice crate (or str0m
-/// directly), the AEAD walk above silently loses its meaning — this test
-/// turns that into a loud failure instead.
+/// Crates that must keep the WebRTC/SRTP and MASQUE QUIC stacks OUT of their
+/// dependency trees. If one of these ever depends on the voice/quic crates
+/// directly, the AEAD walk above silently loses its meaning — this test turns
+/// that into a loud failure instead.
 const VOICE_BOUNDARY: &[&str] = &["starling-relay-voice", "str0m", "webrtc", "webrtc-rs"];
+const QUIC_RELAY_BOUNDARY: &[&str] = &["starling-relay-quic", "quinn", "quinn-proto"];
 
 fn deps_of(crate_name: &str) -> Vec<String> {
     let output = Command::new(env!("CARGO"))
@@ -165,5 +166,22 @@ fn webrtc_stack_stays_out_of_store_and_forward_crates() {
     assert!(
         violations.is_empty(),
         "voice/WebRTC boundary violation: {violations:?}"
+    );
+}
+
+/// Wave 3 (#10): the blind MASQUE CONNECT-UDP relay crate must stay out of
+/// store-and-forward crates AND must link no content-AEAD crates itself — it
+/// only forwards opaque UDP/QUIC packets over hop-by-hop TLS 1.3 (`rustls`).
+#[test]
+fn quic_relay_stays_zero_knowledge_and_isolated() {
+    let boundary_violations = violations(GUARDED_CRATES, QUIC_RELAY_BOUNDARY);
+    assert!(
+        boundary_violations.is_empty(),
+        "quic-relay boundary violation: {boundary_violations:?}"
+    );
+    let aead_violations = violations(&["starling-relay-quic"], DENYLIST);
+    assert!(
+        aead_violations.is_empty(),
+        "quic-relay content-AEAD violation: {aead_violations:?}"
     );
 }

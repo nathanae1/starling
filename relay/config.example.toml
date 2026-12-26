@@ -57,3 +57,23 @@ max_participants = 12
 
 # Live (non-empty) calls across all owners.
 max_concurrent_calls = 4
+
+# --- Blind QUIC Relay (MASQUE CONNECT-UDP, RFC 9298) — Wave 3 #10 -----------
+# Opt-in blind UDP/QUIC proxy allowing paired owners and their friend circle
+# to traverse dual symmetric IPv4-only NATs with sub-second sync latency while
+# staying 100% zero-knowledge (only opaque QUIC packets are forwarded; inner
+# peer-to-peer Ed25519 TLS 1.3 + E2EE feed ciphertexts are never decrypted).
+#
+# Access is restricted to owner-scoped bearer tokens (never an open proxy),
+# private/loopback target IPs are blocked (SSRF guard), and per-session byte
+# rate limits and session caps are enforced.
+# Env overrides: STARLING_RELAY_QUIC_RELAY_ENABLED, _UDP_PORT, _ADVERTISED_IP,
+# _MAX_SESSIONS, _MAX_SESSIONS_PER_OWNER, _MAX_BYTES_PER_SEC, _IDLE_TIMEOUT_SECS.
+[quic_relay]
+enabled = false
+udp_port = 0
+max_sessions = 64
+max_sessions_per_owner = 16
+max_bytes_per_sec = 5242880
+idle_timeout_secs = 120
+

@@ -8,33 +8,36 @@ part of 'discovery_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Owns the mDNS lifecycle. Once both the identity is loaded and the HTTP
-/// server has bound a port, registers the `_starling._tcp` service and
-/// streams the live peer cache. Disposes by deregistering.
+/// Owns the local proximity discovery lifecycle (mDNS + Wave 2 Wi-Fi Aware).
+/// Once both the identity is loaded and the HTTP server has bound a port,
+/// registers `_starling._tcp` (mDNS) and starts Wi-Fi Aware proximity
+/// discovery, merging both peer maps into the published stream. Disposes by
+/// deregistering mDNS and stopping Wi-Fi Aware.
 ///
-/// The published value is the current peer map (keyed by peer pubkey).
 /// Pull-to-refresh in the feed can call [DiscoveryController.rescan] to
-/// trigger a fresh browse round.
+/// trigger a fresh browse round on both transports.
 
 @ProviderFor(DiscoveryController)
 final discoveryControllerProvider = DiscoveryControllerProvider._();
 
-/// Owns the mDNS lifecycle. Once both the identity is loaded and the HTTP
-/// server has bound a port, registers the `_starling._tcp` service and
-/// streams the live peer cache. Disposes by deregistering.
+/// Owns the local proximity discovery lifecycle (mDNS + Wave 2 Wi-Fi Aware).
+/// Once both the identity is loaded and the HTTP server has bound a port,
+/// registers `_starling._tcp` (mDNS) and starts Wi-Fi Aware proximity
+/// discovery, merging both peer maps into the published stream. Disposes by
+/// deregistering mDNS and stopping Wi-Fi Aware.
 ///
-/// The published value is the current peer map (keyed by peer pubkey).
 /// Pull-to-refresh in the feed can call [DiscoveryController.rescan] to
-/// trigger a fresh browse round.
+/// trigger a fresh browse round on both transports.
 final class DiscoveryControllerProvider
     extends $AsyncNotifierProvider<DiscoveryController, Map<String, LanPeer>> {
-  /// Owns the mDNS lifecycle. Once both the identity is loaded and the HTTP
-  /// server has bound a port, registers the `_starling._tcp` service and
-  /// streams the live peer cache. Disposes by deregistering.
+  /// Owns the local proximity discovery lifecycle (mDNS + Wave 2 Wi-Fi Aware).
+  /// Once both the identity is loaded and the HTTP server has bound a port,
+  /// registers `_starling._tcp` (mDNS) and starts Wi-Fi Aware proximity
+  /// discovery, merging both peer maps into the published stream. Disposes by
+  /// deregistering mDNS and stopping Wi-Fi Aware.
   ///
-  /// The published value is the current peer map (keyed by peer pubkey).
   /// Pull-to-refresh in the feed can call [DiscoveryController.rescan] to
-  /// trigger a fresh browse round.
+  /// trigger a fresh browse round on both transports.
   DiscoveryControllerProvider._()
     : super(
         from: null,
@@ -55,15 +58,16 @@ final class DiscoveryControllerProvider
 }
 
 String _$discoveryControllerHash() =>
-    r'35c7a50e363970b4ed6d8a59614c2533e8fc3a03';
+    r'5998cfcc1136c2f327478c57366464c559bce79f';
 
-/// Owns the mDNS lifecycle. Once both the identity is loaded and the HTTP
-/// server has bound a port, registers the `_starling._tcp` service and
-/// streams the live peer cache. Disposes by deregistering.
+/// Owns the local proximity discovery lifecycle (mDNS + Wave 2 Wi-Fi Aware).
+/// Once both the identity is loaded and the HTTP server has bound a port,
+/// registers `_starling._tcp` (mDNS) and starts Wi-Fi Aware proximity
+/// discovery, merging both peer maps into the published stream. Disposes by
+/// deregistering mDNS and stopping Wi-Fi Aware.
 ///
-/// The published value is the current peer map (keyed by peer pubkey).
 /// Pull-to-refresh in the feed can call [DiscoveryController.rescan] to
-/// trigger a fresh browse round.
+/// trigger a fresh browse round on both transports.
 
 abstract class _$DiscoveryController
     extends $AsyncNotifier<Map<String, LanPeer>> {

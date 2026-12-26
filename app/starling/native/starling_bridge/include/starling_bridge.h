@@ -64,12 +64,21 @@
 #define LP_ERR_UNIMPLEMENTED -10
 
 /**
+ * Maximum incoming application frame size (16 MiB). Checked BEFORE adding
+ * header bytes or allocating (invariant from #25 / #7).
+ */
+#define MAX_FRAME_BYTES ((16 * 1024) * 1024)
+
+/**
  * Opaque handle. All FFI calls take `*mut ArtiHandle`.
  */
 typedef struct ArtiHandle ArtiHandle;
 
 /**
  * Opaque handle returned by [`lp_init`].
+ *
+ * Owns the Tokio runtime directly (NOT inside `Arc<Inner>`) so shutdown drops
+ * all spawned tasks (`IfWatcher`, accept loops, stream tasks) without cycles.
  */
 typedef struct LpHandle LpHandle;
 
@@ -160,18 +169,9 @@ int arti_shutdown(ArtiHandle *handle);
 void arti_string_free(char *s);
 
 /**
- * Initialize the libp2p bridge and return an opaque handle.
+ * Initialize the raw-quinn P2P bridge and return an opaque handle.
  *
- * - `data_dir`: filesystem path for libp2p PeerStore caches (no secrets).
- * - `seed_ptr`/`seed_len`: 32-byte Ed25519 seed. The bridge copies the
- *   seed into Rust, constructs the keypair, and zeroizes its copy. The
- *   caller MUST zeroize its buffer immediately on return.
- * - `post_c_object_fn_ptr`: pointer obtained from
- *   `NativeApi.postCObject` on the Dart side. Stored process-globally via
- *   `allo-isolate` so the event loop can `Dart_PostCObject(port, msg)`
- *   from non-isolate tokio threads. Pass NULL to disable event delivery
- *   (tests that don't care about Swarm events).
- *
+ * Tears down any prior orphaned handle in `HANDLE_SLOT` (hot-restart safety).
  * Returns NULL on failure with [`lp_last_error`] populated.
  */
 LpHandle *lp_init(const char *data_dir,
@@ -180,15 +180,20 @@ LpHandle *lp_init(const char *data_dir,
                   void *post_c_object_fn_ptr);
 
 /**
- * Bind UDP/QUIC listeners on `/ip4/0.0.0.0/udp/0/quic-v1` and start the
- * swarm event loop. Idempotent.
+ * Bind the shared dual-stack UDP/QUIC endpoint and start accepting inbound
+ * connections + interface events. Idempotent.
  */
 int lp_listen(LpHandle *handle);
 
 /**
- * Write a CBOR-encoded list of currently-observed external multiaddrs
- * into `out_buf`. Returns the number of bytes written or
- * [`LP_ERR_BUFFER_TOO_SMALL`].
+ * Rebind the QUIC endpoint onto a fresh UDP socket to trigger QUIC connection
+ * migration (e.g., when the mobile OS reports a Wi-Fi ↔ cellular transition).
+ */
+int lp_rebind_network(LpHandle *handle);
+
+/**
+ * Write a CBOR-encoded list of currently-observed external multiaddrs into
+ * `out_buf`. Returns the number of bytes written or a negative [`LP_ERR_*`].
  */
 intptr_t lp_observed_addrs(LpHandle *handle, uint8_t *out_buf, uintptr_t buf_len);
 
@@ -198,8 +203,8 @@ intptr_t lp_observed_addrs(LpHandle *handle, uint8_t *out_buf, uintptr_t buf_len
 int lp_add_observed_addr(LpHandle *handle, const uint8_t *multiaddr_ptr, uintptr_t len);
 
 /**
- * Issue a DCUtR-aware direct dial. Returns a positive connection id or
- * a negative [`LP_ERR_*`].
+ * Issue a direct QUIC dial authenticating `peer_id_cstr`'s Ed25519 identity.
+ * Returns a positive connection id or a negative [`LP_ERR_*`].
  */
 int64_t lp_dial_direct(LpHandle *handle,
                        const char *peer_id_cstr,
@@ -208,13 +213,40 @@ int64_t lp_dial_direct(LpHandle *handle,
                        uint32_t timeout_ms);
 
 /**
- * Open a libp2p stream for `protocol_cstr` over an existing connection.
- * Returns a positive stream id or a negative [`LP_ERR_*`].
+ * Wave 3 (#10) — Dial `peer_id_cstr` through a self-hosted MASQUE
+ * `CONNECT-UDP` relay when direct IPv6/IPv4 fails.
+ */
+int64_t lp_dial_masque(LpHandle *handle,
+                       const char *peer_id_cstr,
+                       const char *relay_addr_cstr,
+                       const char *cert_fp_cstr,
+                       const char *token_cstr,
+                       const char *target_addr_cstr,
+                       uint32_t timeout_ms);
+
+/**
+ * Wave 3 (#10) — Allocate a wildcard UDP bind on a self-hosted MASQUE relay
+ * and bridge inbound peer QUIC packets to the local endpoint. Writes the
+ * allocated `ip:port` UTF-8 string into `out_buf`.
+ */
+intptr_t lp_bind_masque_relay(LpHandle *handle,
+                              const char *relay_addr_cstr,
+                              const char *cert_fp_cstr,
+                              const char *token_cstr,
+                              uint8_t *out_buf,
+                              uintptr_t buf_len);
+
+/**
+ * Open a multiplexed QUIC stream for `protocol_cstr` over an existing
+ * connection. Returns a positive stream id or a negative [`LP_ERR_*`].
  */
 int64_t lp_open_stream(LpHandle *handle, int64_t conn_id, const char *protocol_cstr);
 
 /**
  * Write one length-delimited frame to a stream.
+ *
+ * Short-circuits `len == 0` BEFORE calling `std::slice::from_raw_parts` so a
+ * null pointer with `len == 0` never triggers UB (#25 / #7).
  */
 int lp_stream_write(LpHandle *handle,
                     int64_t stream_id,
@@ -249,12 +281,12 @@ int lp_register_inbound_handler(LpHandle *handle, const char *protocol_cstr);
 
 /**
  * Returns the local base58-encoded PeerId. Caller frees with
- * [`lp_string_free`]. Returns NULL before [`lp_init`].
+ * [`lp_string_free`]. Returns NULL on invalid/null handle.
  */
 char *lp_local_peer_id(LpHandle *handle);
 
 /**
- * Stop the swarm event loop and close all listeners.
+ * Stop the QUIC endpoint, cancel background tasks, and shut down the runtime.
  */
 int lp_shutdown(LpHandle *handle);
 

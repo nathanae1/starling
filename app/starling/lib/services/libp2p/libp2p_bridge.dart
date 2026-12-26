@@ -116,6 +116,16 @@ class Libp2pBridge implements Libp2pService {
   }
 
   @override
+  Future<void> rebindNetwork() async {
+    if (_workerSendPort == null || !_listening) return;
+    final result = await _call('rebind_network', const {});
+    final err = result['error'];
+    if (err is String) {
+      throw Libp2pUnavailableException(err);
+    }
+  }
+
+  @override
   Future<List<Uint8List>> observedAddrs() async {
     if (_workerSendPort == null) return const [];
     final result = await _call('observed_addrs', const {});
@@ -161,6 +171,52 @@ class Libp2pBridge implements Libp2pService {
     }
     final connId = result['conn_id'] as int;
     _connByPeer[remotePeerId] = connId;
+  }
+
+  @override
+  Future<void> dialViaMasqueRelay({
+    required String remotePeerId,
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
+    required String targetAddr,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    if (_workerSendPort == null) {
+      throw const Libp2pDialException('bridge not initialized');
+    }
+    final result = await _call('dial_masque', {
+      'peer_id': remotePeerId,
+      'relay_addr': relayAddr,
+      'cert_fp': certFingerprint,
+      'token': bearerToken,
+      'target_addr': targetAddr,
+      'timeout_ms': timeout.inMilliseconds,
+    });
+    final err = result['error'];
+    if (err is String) {
+      throw Libp2pDialException(err);
+    }
+    final connId = result['conn_id'] as int;
+    _connByPeer[remotePeerId] = connId;
+  }
+
+  @override
+  Future<String?> bindMasqueRelay({
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
+  }) async {
+    if (_workerSendPort == null) return null;
+    final result = await _call('bind_masque_relay', {
+      'relay_addr': relayAddr,
+      'cert_fp': certFingerprint,
+      'token': bearerToken,
+    });
+    final err = result['error'];
+    if (err is String) return null;
+    final addr = result['public_addr'] as String?;
+    return (addr == null || addr.isEmpty) ? null : addr;
   }
 
   @override

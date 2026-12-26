@@ -129,10 +129,16 @@ async fn serve(cfg: Config) -> Result<()> {
     log::info!("admin onion: http://{admin_onion}/pair");
 
     // Voice (SFU, Plan 20): one shared server for all owners when enabled.
-    // This is the relay's ONLY clearnet socket — one UDP port for media;
-    // signaling stays on the per-Owner onions.
     let voice = if cfg.voice.enabled {
         Some(start_voice(&cfg, &db).await?)
+    } else {
+        None
+    };
+
+    // Blind QUIC relay (MASQUE CONNECT-UDP, Wave 3 #10): opt-in clearnet UDP
+    // port forwarding opaque QUIC datagrams for paired owners' friend circles.
+    let quic_relay = if cfg.quic_relay.enabled {
+        Some(start_quic_relay(&cfg).await?)
     } else {
         None
     };
@@ -149,6 +155,7 @@ async fn serve(cfg: Config) -> Result<()> {
         admin_onion.clone(),
         (cfg.local_port_range[0], cfg.local_port_range[1]),
         voice,
+        quic_relay.clone(),
     ));
     // Service wire `POST /unpair` requests from the per-Owner routers (A3).
     supervisor.spawn_unpair_dispatcher();
@@ -206,6 +213,9 @@ async fn serve(cfg: Config) -> Result<()> {
     wait_for_shutdown().await;
     log::info!("shutting down…");
     supervisor.shutdown_all().await;
+    if let Some((ref qr, _)) = quic_relay {
+        qr.shutdown();
+    }
     drop(admin_onion_handle);
     let _ = std::fs::remove_file(cfg.admin_sock());
     Ok(())
@@ -270,6 +280,84 @@ async fn start_voice(
         owner_count,
     );
     Ok((handle, cfg.voice.max_participants))
+}
+
+/// Start the optional MASQUE `CONNECT-UDP` blind QUIC relay and load/generate
+/// its persistent per-host token derivation secret.
+async fn start_quic_relay(
+    cfg: &Config,
+) -> Result<(starling_relay_quic::QuicRelayHandle, [u8; 32])> {
+    use starling_relay_quic::{QuicRelayCfg, QuicRelayServer};
+
+    if cfg.quic_relay.udp_port == 0 {
+        log::warn!(
+            "[quic_relay] udp_port = 0: the OS assigns a fresh port every boot — \
+             set an explicit udp_port if behind a port-forward."
+        );
+    }
+    let advertised_ip = cfg
+        .quic_relay
+        .advertised_ip
+        .as_deref()
+        .map(|s| s.parse::<std::net::IpAddr>())
+        .transpose()
+        .context("parse quic_relay.advertised_ip")?;
+
+    let secret_path = cfg.data_dir.join("quic_relay_secret.bin");
+    let secret: [u8; 32] = if secret_path.exists() {
+        let bytes = std::fs::read(&secret_path).context("read quic_relay_secret.bin")?;
+        bytes
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("quic_relay_secret.bin must be 32 bytes"))?
+    } else {
+        let mut buf = [0u8; 32];
+        let seed_time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mut material = Vec::new();
+        material.extend_from_slice(&seed_time.to_be_bytes());
+        material.extend_from_slice(&std::process::id().to_be_bytes());
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            use std::io::Read;
+            let mut tmp = [0u8; 32];
+            if f.read_exact(&mut tmp).is_ok() {
+                material.extend_from_slice(&tmp);
+            }
+        }
+        buf.copy_from_slice(&starling_wire::blake2b256(&material));
+        std::fs::write(&secret_path, buf).context("write quic_relay_secret.bin")?;
+        std::fs::set_permissions(&secret_path, std::fs::Permissions::from_mode(0o600)).ok();
+        buf
+    };
+
+    let bind = std::net::SocketAddr::new(
+        std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
+        cfg.quic_relay.udp_port,
+    );
+    let handle = QuicRelayServer::start(
+        QuicRelayCfg {
+            bind,
+            advertised_ip,
+            max_sessions: cfg.quic_relay.max_sessions,
+            max_sessions_per_owner: cfg.quic_relay.max_sessions_per_owner,
+            max_bytes_per_sec: cfg.quic_relay.max_bytes_per_sec,
+            idle_timeout: std::time::Duration::from_secs(cfg.quic_relay.idle_timeout_secs),
+            allow_private_targets: false,
+        },
+        Some(&cfg.data_dir),
+    )
+    .await
+    .context("start MASQUE CONNECT-UDP quic_relay server")?;
+
+    log::info!(
+        "quic_relay: enabled on {} (cert fp={}, max {} sessions, {} per owner)",
+        handle.local_addr(),
+        handle.cert_fingerprint_b64url(),
+        cfg.quic_relay.max_sessions,
+        cfg.quic_relay.max_sessions_per_owner,
+    );
+    Ok((handle, secret))
 }
 
 async fn cmd_pair(cfg: Config, label: Option<String>) -> Result<()> {

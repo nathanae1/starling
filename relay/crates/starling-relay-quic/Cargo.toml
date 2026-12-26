@@ -1,0 +1,24 @@
+[package]
+name = "starling-relay-quic"
+description = "Optional blind MASQUE CONNECT-UDP (RFC 9298) QUIC relay for the Starling headless relay. Forwards opaque UDP/QUIC datagrams without decrypting inner peer-to-peer traffic."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { workspace = true }
+rustls-pki-types = "1"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17"
+tokio = { workspace = true }
+anyhow.workspace = true
+log.workspace = true
+blake2.workspace = true
+base64.workspace = true
+hex.workspace = true
+subtle.workspace = true
+bytes = "1"
+socket2 = { version = "0.5", features = ["all"] }
+starling-wire.workspace = true

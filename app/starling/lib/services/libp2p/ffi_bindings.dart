@@ -71,10 +71,16 @@ typedef Libp2pInitNative =
 typedef Libp2pInitDart =
     Pointer<Void> Function(Pointer<Utf8>, Pointer<Uint8>, int, Pointer<Void>);
 
-/// `lp_listen(handle) -> c_int` — bind UDP/QUIC listeners and start the
-/// swarm loop. Idempotent.
+/// `lp_listen(handle) -> c_int` — bind the shared dual-stack UDP/QUIC socket
+/// and start accepting inbound connections. Idempotent.
 typedef Libp2pListenNative = Int32 Function(Pointer<Void>);
 typedef Libp2pListenDart = int Function(Pointer<Void>);
+
+/// `lp_rebind_network(handle) -> c_int` — rebind the QUIC endpoint onto a fresh
+/// UDP socket to trigger native QUIC connection migration across Wi-Fi ↔ 5G
+/// handoffs without tearing down active syncs.
+typedef Libp2pRebindNetworkNative = Int32 Function(Pointer<Void>);
+typedef Libp2pRebindNetworkDart = int Function(Pointer<Void>);
 
 /// `lp_observed_addrs(handle, out_buf, buf_len) -> isize`
 ///
@@ -96,14 +102,64 @@ typedef Libp2pAddObservedAddrDart =
 
 /// `lp_dial_direct(handle, peer_id, addrs_cbor, addrs_len, timeout_ms) -> i64`
 ///
-/// Issues a DCUtR-aware direct dial. [addrsCbor] is a CBOR-encoded list of
+/// Issues a direct QUIC dial. [addrsCbor] is a CBOR-encoded list of
 /// multiaddrs (same encoding [Libp2pObservedAddrsDart] returns). Returns a
 /// positive connection id on success, or a negative [Libp2pStatusCode] on
-/// failure (including hole-punch failure → [Libp2pStatusCode.errDialTimeout]).
+/// failure.
 typedef Libp2pDialDirectNative =
     Int64 Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, Size, Uint32);
 typedef Libp2pDialDirectDart =
     int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Uint8>, int, int);
+
+/// `lp_dial_masque(handle, peer_id, relay_addr, cert_fp, token, target_addr, timeout_ms) -> i64`
+///
+/// Wave 3 (#10) — dials [peerId] through a self-hosted MASQUE CONNECT-UDP
+/// relay when direct IPv6/IPv4 fails. Inner traffic stays end-to-end Ed25519
+/// TLS 1.3 QUIC; the relay sees only opaque UDP packets.
+typedef Libp2pDialMasqueNative =
+    Int64 Function(
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Uint32,
+    );
+typedef Libp2pDialMasqueDart =
+    int Function(
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      int,
+    );
+
+/// `lp_bind_masque_relay(handle, relay_addr, cert_fp, token, out_buf, buf_len) -> isize`
+///
+/// Wave 3 (#10) — opens a MASQUE wildcard UDP bind on the user's self-hosted
+/// relay and bridges inbound peer QUIC packets to the local `quinn::Endpoint`.
+/// Writes the allocated `proxy-public-address` UTF-8 string into [outBuf].
+typedef Libp2pBindMasqueRelayNative =
+    IntPtr Function(
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Uint8>,
+      Size,
+    );
+typedef Libp2pBindMasqueRelayDart =
+    int Function(
+      Pointer<Void>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Utf8>,
+      Pointer<Uint8>,
+      int,
+    );
 
 /// `lp_open_stream(handle, conn_id, protocol_cstr) -> i64` — opens a new
 /// libp2p stream for [protocol] (e.g. `/starling/sync/manifest/1`). Returns
@@ -178,6 +234,10 @@ class Libp2pBindings {
       listen = lib.lookupFunction<Libp2pListenNative, Libp2pListenDart>(
         'lp_listen',
       ),
+      rebindNetwork = lib
+          .lookupFunction<Libp2pRebindNetworkNative, Libp2pRebindNetworkDart>(
+            'lp_rebind_network',
+          ),
       observedAddrs = lib
           .lookupFunction<Libp2pObservedAddrsNative, Libp2pObservedAddrsDart>(
             'lp_observed_addrs',
@@ -191,6 +251,15 @@ class Libp2pBindings {
           .lookupFunction<Libp2pDialDirectNative, Libp2pDialDirectDart>(
             'lp_dial_direct',
           ),
+      dialMasque = lib
+          .lookupFunction<Libp2pDialMasqueNative, Libp2pDialMasqueDart>(
+            'lp_dial_masque',
+          ),
+      bindMasqueRelay = lib
+          .lookupFunction<
+            Libp2pBindMasqueRelayNative,
+            Libp2pBindMasqueRelayDart
+          >('lp_bind_masque_relay'),
       openStream = lib
           .lookupFunction<Libp2pOpenStreamNative, Libp2pOpenStreamDart>(
             'lp_open_stream',
@@ -234,9 +303,12 @@ class Libp2pBindings {
 
   final Libp2pInitDart init;
   final Libp2pListenDart listen;
+  final Libp2pRebindNetworkDart rebindNetwork;
   final Libp2pObservedAddrsDart observedAddrs;
   final Libp2pAddObservedAddrDart addObservedAddr;
   final Libp2pDialDirectDart dialDirect;
+  final Libp2pDialMasqueDart dialMasque;
+  final Libp2pBindMasqueRelayDart bindMasqueRelay;
   final Libp2pOpenStreamDart openStream;
   final Libp2pStreamWriteDart streamWrite;
   final Libp2pStreamReadDart streamRead;

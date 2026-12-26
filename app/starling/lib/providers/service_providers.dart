@@ -13,6 +13,7 @@ import '../services/libp2p/libp2p_bridge_stub.dart';
 import '../services/libp2p/libp2p_service.dart';
 import '../utils/feature_flags.dart';
 import '../services/mdns_service.dart';
+import '../services/wifi_aware_service.dart';
 import '../services/reaction_service.dart';
 import '../services/room_key_rotation_service.dart';
 import '../services/room_message_service.dart';
@@ -76,6 +77,22 @@ class OnionAddress extends _$OnionAddress {
 @riverpod
 MdnsService mdnsService(Ref ref) =>
     throw UnimplementedError('mdnsServiceProvider must be overridden');
+
+/// Wave 2 (#9) — Wi-Fi Aware (iOS 26+ / Android API 26+) proximity discovery.
+/// Defaults to [DisabledWifiAwareService] on desktop/tests; `main()` overrides
+/// with [MethodChannelWifiAwareService] on mobile platforms.
+@Riverpod(keepAlive: true)
+WifiAwareService wifiAwareService(Ref ref) {
+  final canUseAware = Platform.isIOS || Platform.isAndroid;
+  if (!canUseAware) {
+    return const DisabledWifiAwareService();
+  }
+  final svc = MethodChannelWifiAwareService();
+  ref.onDispose(() {
+    svc.dispose();
+  });
+  return svc;
+}
 
 /// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
 /// (and the old one's channels closed) if the identity changes.

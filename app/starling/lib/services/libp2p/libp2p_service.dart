@@ -22,10 +22,15 @@ abstract class Libp2pService {
   /// [dataDir] holds the libp2p PeerStore caches (no secrets).
   Future<void> init(String dataDir, Uint8List ed25519Seed);
 
-  /// Bind UDP listeners on `/ip4/0.0.0.0/udp/0/quic-v1` and start the swarm
-  /// event loop. Idempotent — re-calling on an already-listening service is
+  /// Bind the shared dual-stack UDP/QUIC socket and start accepting inbound
+  /// connections. Idempotent — re-calling on an already-listening service is
   /// a no-op.
   Future<void> listen();
+
+  /// Rebind the QUIC endpoint onto a fresh UDP socket so active connections
+  /// migrate smoothly across Wi-Fi ↔ cellular handoffs without tearing down
+  /// in-flight syncs. No-op when not listening.
+  Future<void> rebindNetwork();
 
   /// Current candidate external addresses (multiaddr bytes) collected from
   /// STUN reflections, Identify "observed_addr" pings, and local listen
@@ -46,6 +51,29 @@ abstract class Libp2pService {
     String remotePeerId,
     List<Uint8List> remoteAddrs, {
     Duration timeout = const Duration(seconds: 8),
+  });
+
+  /// Wave 3 (#10) — dial [remotePeerId] through a blind MASQUE CONNECT-UDP
+  /// relay when direct IPv6/IPv4 fails (e.g. dual symmetric IPv4-only NATs).
+  /// Inner traffic stays end-to-end Ed25519 TLS 1.3 QUIC. Calling [dialDirect]
+  /// later when a direct path validates migrates the peer off the relay onto
+  /// the direct P2P path.
+  Future<void> dialViaMasqueRelay({
+    required String remotePeerId,
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
+    required String targetAddr,
+    Duration timeout = const Duration(seconds: 8),
+  });
+
+  /// Wave 3 (#10) — allocate a wildcard UDP relay endpoint on a self-hosted
+  /// MASQUE relay so peers behind symmetric NAT can reach us. Returns the
+  /// allocated `ip:port` string, or `null` when unavailable.
+  Future<String?> bindMasqueRelay({
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
   });
 
   /// Open a libp2p stream for [protocol] to [remotePeerId] over the

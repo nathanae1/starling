@@ -9,19 +9,10 @@ publish = false
 name = "starling_bridge"
 crate-type = ["staticlib", "cdylib"]
 
-# Merged FFI crate: combines what used to be `arti_bridge` and
-# `libp2p_bridge` into one staticlib. The two were split for organizational
-# reasons but each was producing its own copy of every shared Rust
-# dependency (ring, compiler_builtins, tokio, etc.), and Apple's ld-prime
-# rejects strong-symbol duplicates across two `-force_load`'d archives —
-# ~584 duplicate-symbol errors on iOS link. Merging them so the shared
-# deps exist in exactly one compilation unit fixes the link permanently.
-#
-# Module layout (src/):
-#   arti/   — was native/arti_bridge/src/  (FFI: arti_*)
-#   p2p/    — was native/libp2p_bridge/src/ (FFI: lp_*)
-# Submodule is named `p2p` (not `libp2p`) so the `libp2p` *crate*
-# stays unambiguously addressable inside `p2p/` source files.
+# Merged FFI crate: combines the Arti Tor bridge (`src/arti/`, FFI: `arti_*`)
+# and the raw-quinn direct P2P bridge (`src/p2p/`, FFI: `lp_*`) into one
+# staticlib so shared Rust deps (`ring`, `rustls`, `tokio`, etc.) exist in
+# exactly one compilation unit and never collide at iOS link time.
 
 [dependencies]
 anyhow = "1"
@@ -33,64 +24,41 @@ ciborium = "0.2"
 zeroize = "1"
 futures = "0.3"
 # Tokio: union of arti's (rt-multi-thread, sync, time, macros) and
-# libp2p's (same + net). `net` is required for the QUIC transport.
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "net"] }
+# quinn's (same + net, io-util).
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "net", "io-util"] }
 
 # --- arti / tor (used only by src/arti/) ---
 
-# The Tor core (TorClient + onion service + SOCKS listener) lives in the
-# shared `starling-arti` crate, consumed by both this FFI bridge and the
-# headless relay (Plan 15). It owns the arti/tor version pins
-# (Arti 2.9.0 / arti-client 0.49, tor-hsservice/-hsrproxy/-rtcompat/-socksproto,
-# safelog 0.10, rustls 0.23 with the `ring` CryptoProvider) and the
-# `libsqlite3-sys 0.40 bundled` dep (matching `tor-dirmgr 0.49`'s `rusqlite
-# 0.42`) that forces vendored SQLite — required because the Android NDK
-# sysroot ships no libsqlite3 (Cargo feature unification flips the single
-# instance in the tree to `bundled`). The `socks` feature (default-on)
-# gives the phone its in-process SOCKS5 listener.
+# Shared Tor core consumed by both this FFI bridge and the headless relay.
 starling-arti = { path = "../../../../relay/crates/starling-arti" }
 
-# --- libp2p (used only by src/p2p/) ---
+# Wave 3 (#10) — shared RFC 9298 MASQUE CONNECT-UDP client/codec for optional
+# blind QUIC relay fallback through a self-hosted `starling-relay`.
+starling-relay-quic = { path = "../../../../relay/crates/starling-relay-quic" }
 
-# rust-libp2p — pinned to a recent 0.x line. Only the protocols Plan 11a
-# actually needs: QUIC transport, Noise security, yamux mux, Identify
-# (for peer/observed-address exchange), Ed25519 identity, ping. The
-# `stream` feature exposes `libp2p::Stream` + the user-stream behaviour
-# Plan 11a uses for the seven /starling/sync/*/1 protocols.
-# No mDNS (we use native bridges), no AutoNAT, no Kad/Gossipsub/Relay.
-# Plan 11c dropped `dcutr`: rust-libp2p's DCUtR behaviour is
-# relay-orchestrated — it expects a circuit-relay-v2 client to bootstrap
-# the simultaneous-open. Starling explicitly rules out public relays
-# (100% P2P), so the behaviour would never fire. We coordinate
-# simultaneous-open ourselves over Tor-routed WS signaling in
-# `Libp2pUpgrader`.
-libp2p = { version = "0.55", default-features = false, features = [
-    "quic",
-    "noise",
-    "yamux",
-    "identify",
-    "tokio",
-    "macros",
-    "ed25519",
-    "ping",
-] }
-libp2p-stream = "0.3.0-alpha"
+# --- raw quinn direct P2P transport (used only by src/p2p/) ---
+# Wave 2 (#7): replaces rust-libp2p 0.55 + libp2p-stream 0.3.0-alpha with raw
+# quinn over a directly-owned shared UDP socket, Ed25519 mutual TLS 1.3
+# authentication, and native QUIC connection migration across Wi-Fi <-> 5G.
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+rustls-pki-types = "1"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+ed25519-dalek = "2"
+bs58 = "0.5"
+socket2 = { version = "0.5", features = ["all"] }
 
-# Plan 11c — per-interface IPv6 enumerator. Required for cold-start
-# libp2p-direct: cellular carriers assign a globally-routable v6 to
-# each device but rust-libp2p's `listen_on("/ip6/::/...")` only emits
-# the unspecified bind addr, not the per-interface IPs the carrier
-# assigned. libp2p depends on this transitively but we need a direct
-# handle to it.
+# Per-interface IPv6 enumerator + network-change watcher for QUIC connection
+# migration across Wi-Fi <-> cellular handoffs.
 if-watch = { version = "3.2", features = ["tokio"] }
 
-# Dart Native Port — lets the bridge post Swarm events to a Dart
-# `ReceivePort` from non-isolate threads without blocking the FFI call.
-# Uses the older `Dart_PostCObject` ABI: the Dart side hands us
-# `NativeApi.postCObject` (a function pointer) at init, we store it via
-# `store_dart_post_cobject`, and `Isolate::new(port).post(value)` does
-# the rest. Used only by src/p2p/; the arti side never calls into it.
+# Dart Native Port — lets the bridge post CBOR events to a Dart `ReceivePort`
+# from non-isolate tokio threads without blocking the FFI call.
 allo-isolate = "0.1"
+
+[dev-dependencies]
+blake2 = "0.10"
+hex = "0.4"
 
 [build-dependencies]
 cbindgen = "0.27"

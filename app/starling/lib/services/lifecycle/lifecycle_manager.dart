@@ -443,7 +443,9 @@ class LifecycleManager {
     // Cheap heuristic — same one the upgrader uses internally to decide
     // whether to bother. False positives are benign (tryUpgrade just
     // bails). The connectionCard is JSON, so a substring match is fine.
-    bool capable(Follow f) => f.connectionCard.contains('libp2p-direct-v1');
+    bool capable(Follow f) =>
+        f.connectionCard.contains('quic-direct-v1') ||
+        f.connectionCard.contains('libp2p-direct-v1');
 
     final candidates = follows.where(capable).toList();
     if (candidates.isEmpty) return;

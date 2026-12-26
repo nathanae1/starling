@@ -200,6 +200,9 @@ class FakeLibp2pService implements Libp2pService {
   Future<void> listen() async {}
 
   @override
+  Future<void> rebindNetwork() async {}
+
+  @override
   Future<List<Uint8List>> observedAddrs() async => const [];
 
   @override
@@ -211,6 +214,23 @@ class FakeLibp2pService implements Libp2pService {
     List<Uint8List> remoteAddrs, {
     Duration timeout = const Duration(seconds: 8),
   }) async {}
+
+  @override
+  Future<void> dialViaMasqueRelay({
+    required String remotePeerId,
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
+    required String targetAddr,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {}
+
+  @override
+  Future<String?> bindMasqueRelay({
+    required String relayAddr,
+    required String certFingerprint,
+    required String bearerToken,
+  }) async => null;
 
   @override
   Future<Libp2pStream> openStream(String remotePeerId, String protocol) async {
