@@ -848,11 +848,10 @@ class _RawHttpResponse {
     );
   }
 
-  const _RawHttpResponse.stream(
-    this.customWrite, {
-    this.closeAfter = false,
-  }) : bytes = null,
-       closeImmediately = false;
+  const _RawHttpResponse.stream(this.customWrite)
+    : bytes = null,
+      closeAfter = false,
+      closeImmediately = false;
 
   const _RawHttpResponse.closeImmediately()
     : bytes = null,

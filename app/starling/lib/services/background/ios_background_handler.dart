@@ -275,8 +275,8 @@ class IosBackgroundHandler {
         'id': id,
         'completedUnits': completedUnits < 0 ? 0 : completedUnits,
         if (totalUnits != null) 'totalUnits': totalUnits < 1 ? 1 : totalUnits,
-        if (title != null) 'title': title,
-        if (subtitle != null) 'subtitle': subtitle,
+        'title': ?title,
+        'subtitle': ?subtitle,
       });
     } on MissingPluginException {
       // No-op when plugin is unavailable.
