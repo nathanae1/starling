@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
     iOS linker exactly one copy of every shared dependency.
   DESC
   s.homepage         = 'https://github.com/starling-app/starling'
-  s.license          = { :type => 'MIT' }
+  s.license          = { :type => 'MIT OR Apache-2.0' }
   s.author           = { 'Starling' => 'team@starling.app' }
   s.source           = { :path => '.' }
 
