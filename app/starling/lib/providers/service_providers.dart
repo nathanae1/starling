@@ -84,6 +84,11 @@ SignalingService signalingService(Ref ref) {
   final svc = requireIdentityGraph(ref).buildSignaling(
     resolvePeer: (pubkey) =>
         ref.read(peerConnectionFactoryProvider).resolve(pubkey),
+    socksProxyLookup: () {
+      final port = ref.read(torServiceProvider).socksPort;
+      if (port == 0) return null;
+      return (host: '127.0.0.1', port: port);
+    },
   );
   ref.onDispose(svc.closeAll);
   return svc;
