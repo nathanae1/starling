@@ -705,7 +705,7 @@ final class SyncControllerProvider
   }
 }
 
-String _$syncControllerHash() => r'ce340be60ad79800e2c40d7273a50d0a5879325d';
+String _$syncControllerHash() => r'af463513f1ad1929cd0ceed9dc3a6532409e8c10';
 
 /// Surfaces sync state to the UI and exposes [syncNow] for pull-to-refresh.
 
@@ -713,7 +713,7 @@ abstract class _$SyncController extends $Notifier<SyncEngineState> {
   SyncEngineState build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<SyncEngineState, SyncEngineState>;
     final element =
         ref.element
@@ -723,6 +723,6 @@ abstract class _$SyncController extends $Notifier<SyncEngineState> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

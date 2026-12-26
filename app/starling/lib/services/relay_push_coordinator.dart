@@ -104,8 +104,20 @@ class RelayPushCoordinator {
   /// exclusively-referenced media) from the relay immediately — the relay
   /// must stop serving a deleted post without waiting for the next
   /// reconcile tick.
-  Future<void> pushPublished(Event signed, Uint8List encryptedBytes) async {
+  ///
+  /// Optional [isCancelled] and [onProgress] allow foreground-initiated iOS 26
+  /// `BGContinuedProcessingTask` sessions to track upload progress and abort
+  /// cleanly between requests without corrupting local state.
+  Future<void> pushPublished(
+    Event signed,
+    Uint8List encryptedBytes, {
+    bool Function()? isCancelled,
+    void Function(int completed, int total, String subtitle)? onProgress,
+  }) async {
     await _withRelay((ctx) async {
+      if (isCancelled?.call() == true) return;
+      final totalUnits = 1 + signed.media.length;
+      onProgress?.call(0, totalUnits, 'Uploading post to relay…');
       try {
         await _push.pushEvents(
           relayBaseUrl: ctx.baseUrl,
@@ -122,9 +134,27 @@ class RelayPushCoordinator {
         await _storage.recordRelayError(ctx.relayId, e.toString());
         rethrow; // _withRelay logs.
       }
-      final failures = await _pushMediaHashes({
-        for (final m in signed.media) m.hash,
-      }, ctx);
+      onProgress?.call(
+        1,
+        totalUnits,
+        signed.media.isEmpty
+            ? 'Post uploaded to relay'
+            : 'Uploading media to relay…',
+      );
+      if (isCancelled?.call() == true) return;
+      final failures = await _pushMediaHashes(
+        {for (final m in signed.media) m.hash},
+        ctx,
+        isCancelled: isCancelled,
+        onBlobDone: (done, mediaTotal) {
+          onProgress?.call(
+            1 + done,
+            totalUnits,
+            'Uploaded $done of $mediaTotal media items…',
+          );
+        },
+      );
+      if (isCancelled?.call() == true) return;
       if (signed.kind == EventKind.delete) {
         await _deleteTombstonedTarget(signed, ctx);
       }
@@ -196,14 +226,34 @@ class RelayPushCoordinator {
 
   /// One-shot at pair time: the relay manifest is empty, so the diff IS
   /// the full history push. Always runs in full (no short-circuit).
-  Future<void> backfill() => _reconcileAndMark('backfill', force: true);
+  Future<void> backfill({
+    bool Function()? isCancelled,
+    void Function(int completed, int total, String subtitle)? onProgress,
+  }) => _reconcileAndMark(
+    'backfill',
+    force: true,
+    isCancelled: isCancelled,
+    onProgress: onProgress,
+  );
 
   /// Self-heal: push any own events / media blobs the Relay doesn't hold.
-  Future<void> reconcile() => _reconcileAndMark('reconcile');
+  Future<void> reconcile({
+    bool Function()? isCancelled,
+    void Function(int completed, int total, String subtitle)? onProgress,
+  }) => _reconcileAndMark(
+    'reconcile',
+    isCancelled: isCancelled,
+    onProgress: onProgress,
+  );
 
   // --- internals ---
 
-  Future<void> _reconcileAndMark(String what, {bool force = false}) async {
+  Future<void> _reconcileAndMark(
+    String what, {
+    bool force = false,
+    bool Function()? isCancelled,
+    void Function(int completed, int total, String subtitle)? onProgress,
+  }) async {
     if (_running) {
       developer.log('relay $what skipped: pass in flight', name: 'relay_push');
       return;
@@ -211,6 +261,7 @@ class RelayPushCoordinator {
     _running = true;
     try {
       await _withRelay((ctx) async {
+        if (isCancelled?.call() == true) return;
         final events = await _storage.getEvents(pubkey: ctx.pubkey);
         final localSig = _localStateSignature(events, ctx.pruneBefore);
         final now = _clock.nowUnixSeconds();
@@ -232,7 +283,12 @@ class RelayPushCoordinator {
         bool? converged;
         String? error;
         try {
-          (converged, error) = await _syncToRelay(ctx, events);
+          (converged, error) = await _syncToRelay(
+            ctx,
+            events,
+            isCancelled: isCancelled,
+            onProgress: onProgress,
+          );
         } catch (e) {
           _lastPassConverged = false;
           await _storage.recordRelayError(ctx.relayId, e.toString());
@@ -288,12 +344,16 @@ class RelayPushCoordinator {
   /// concluded. Event push errors propagate; media errors are per-blob.
   Future<(bool?, String?)> _syncToRelay(
     _RelayCtx ctx,
-    List<Event> events,
-  ) async {
+    List<Event> events, {
+    bool Function()? isCancelled,
+    void Function(int completed, int total, String subtitle)? onProgress,
+  }) async {
+    if (isCancelled?.call() == true) return (null, null);
     final present = await _relayEventIds(ctx.baseUrl);
     if (present == null) {
       return (null, 'relay unreachable (manifest fetch failed)');
     }
+    if (isCancelled?.call() == true) return (null, null);
 
     var pruneBefore = ctx.pruneBefore;
     var dead = _deadState(events, pruneBefore);
@@ -304,9 +364,22 @@ class RelayPushCoordinator {
     // second 507 means the HOST disk is full — give up this pass, no loop.
     var rejected = 0;
     for (var attempt = 0; ; attempt++) {
+      if (isCancelled?.call() == true) return (null, null);
       try {
         if (missingItems.isNotEmpty) {
-          rejected = await _pushEventsChunked(missingItems, ctx);
+          rejected = await _pushEventsChunked(
+            missingItems,
+            ctx,
+            isCancelled: isCancelled,
+            onItemsPushed: (done, total) {
+              onProgress?.call(
+                done,
+                total,
+                'Uploaded $done of $total posts to relay…',
+              );
+            },
+          );
+          if (isCancelled?.call() == true) return (null, null);
           developer.log(
             'relay sync pushed ${missingItems.length} missing events '
             '(rejected=$rejected)',
@@ -330,6 +403,8 @@ class RelayPushCoordinator {
       }
     }
 
+    if (isCancelled?.call() == true) return (null, null);
+
     // Withdraw deliberately-dead events the relay still serves: tombstoned
     // targets and horizon-pruned posts. Relay-extra ids that are NEITHER
     // are never deleted — after a recovery-phrase restore the relay may
@@ -343,6 +418,8 @@ class RelayPushCoordinator {
       developer.log('relay event delete failed: $e', name: 'relay_push');
     }
 
+    if (isCancelled?.call() == true) return (null, null);
+
     // D8, deletion-aware: expected = hashes referenced by LIVE own events
     // only (payload-less pre-v2 events included — pushing their media is
     // harmless); dead-only hashes still on the relay are deleted. Shared
@@ -352,10 +429,21 @@ class RelayPushCoordinator {
     if (relayHashes == null) {
       return (null, 'relay unreachable (media manifest fetch failed)');
     }
+    if (isCancelled?.call() == true) return (null, null);
+    final missingMedia = dead.liveHashes.difference(relayHashes);
     final pushFailures = await _pushMediaHashes(
-      dead.liveHashes.difference(relayHashes),
+      missingMedia,
       ctx,
+      isCancelled: isCancelled,
+      onBlobDone: (done, total) {
+        onProgress?.call(
+          done,
+          total,
+          'Uploaded $done of $total media items to relay…',
+        );
+      },
     );
+    if (isCancelled?.call() == true) return (null, null);
     final deadMedia = dead.deadOnlyHashes.intersection(relayHashes).toList();
     try {
       await _deleteMediaChunked(deadMedia, ctx);
@@ -544,11 +632,14 @@ class RelayPushCoordinator {
   /// relay refused as malformed, which a re-push can never heal.
   Future<int> _pushEventsChunked(
     List<RelayPushItem> items,
-    _RelayCtx ctx,
-  ) async {
+    _RelayCtx ctx, {
+    bool Function()? isCancelled,
+    void Function(int done, int total)? onItemsPushed,
+  }) async {
     var rejected = 0;
     var start = 0;
     while (start < items.length) {
+      if (isCancelled?.call() == true) break;
       var end = start;
       var bytes = 0;
       while (end < items.length && end - start < kPushBatchMaxItems) {
@@ -567,6 +658,7 @@ class RelayPushCoordinator {
       );
       rejected += receipt.rejected;
       start = end;
+      onItemsPushed?.call(start, items.length);
     }
     return rejected;
   }
@@ -575,12 +667,26 @@ class RelayPushCoordinator {
   /// upload must not strand the rest, D8). Returns the failure count.
   /// Hashes with no bytes on disk are skipped — they can never heal, so
   /// they don't count against convergence.
-  Future<int> _pushMediaHashes(Set<String> hashes, _RelayCtx ctx) async {
+  Future<int> _pushMediaHashes(
+    Set<String> hashes,
+    _RelayCtx ctx, {
+    bool Function()? isCancelled,
+    void Function(int done, int total)? onBlobDone,
+  }) async {
     var failures = 0;
-    for (final hash in hashes) {
-      if (hash.isEmpty) continue;
+    final nonEmpty = [
+      for (final h in hashes)
+        if (h.isNotEmpty) h,
+    ];
+    var done = 0;
+    for (final hash in nonEmpty) {
+      if (isCancelled?.call() == true) break;
       final blob = await _mediaBytesLookup(hash);
-      if (blob == null) continue;
+      if (blob == null) {
+        done++;
+        onBlobDone?.call(done, nonEmpty.length);
+        continue;
+      }
       try {
         await _push.pushMedia(
           relayBaseUrl: ctx.baseUrl,
@@ -593,6 +699,8 @@ class RelayPushCoordinator {
         failures++;
         developer.log('media push failed for $hash: $e', name: 'relay_push');
       }
+      done++;
+      onBlobDone?.call(done, nonEmpty.length);
     }
     return failures;
   }

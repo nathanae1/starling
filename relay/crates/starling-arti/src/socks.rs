@@ -4,6 +4,8 @@
 //! tunnel each accepted TCP stream out through `TorClient::connect`. The
 //! relay does not use this — it only serves inbound onion traffic.
 
+use std::sync::Arc;
+
 use anyhow::{anyhow, Context, Result};
 use tokio::io::{copy_bidirectional, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -17,7 +19,7 @@ use arti_client::TorClient;
 /// Bind a loopback SOCKS5 listener and spawn its accept loop. Returns the
 /// chosen port plus the listener task handle.
 pub(crate) async fn spawn_listener(
-    client: TorClient<TokioRustlsRuntime>,
+    client: Arc<TorClient<TokioRustlsRuntime>>,
 ) -> Result<(u16, tokio::task::JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -30,7 +32,7 @@ pub(crate) async fn spawn_listener(
     Ok((port, task))
 }
 
-async fn run_listener(client: TorClient<TokioRustlsRuntime>, listener: TcpListener) {
+async fn run_listener(client: Arc<TorClient<TokioRustlsRuntime>>, listener: TcpListener) {
     loop {
         let (stream, _) = match listener.accept().await {
             Ok(v) => v,
@@ -39,7 +41,7 @@ async fn run_listener(client: TorClient<TokioRustlsRuntime>, listener: TcpListen
                 continue;
             }
         };
-        let client = client.clone();
+        let client = Arc::clone(&client);
         tokio::spawn(async move {
             if let Err(e) = handle_conn(stream, client).await {
                 log::debug!("socks conn ended: {e:?}");
@@ -50,7 +52,7 @@ async fn run_listener(client: TorClient<TokioRustlsRuntime>, listener: TcpListen
 
 async fn handle_conn(
     mut stream: TcpStream,
-    client: TorClient<TokioRustlsRuntime>,
+    client: Arc<TorClient<TokioRustlsRuntime>>,
 ) -> Result<()> {
     let mut hs = SocksProxyHandshake::new();
     let mut buf = Buffer::new();

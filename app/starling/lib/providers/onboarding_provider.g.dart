@@ -48,7 +48,7 @@ abstract class _$OnboardingController extends $Notifier<OnboardingSession> {
   OnboardingSession build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<OnboardingSession, OnboardingSession>;
     final element =
         ref.element
@@ -58,6 +58,6 @@ abstract class _$OnboardingController extends $Notifier<OnboardingSession> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

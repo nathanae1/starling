@@ -9077,7 +9077,16 @@ class $$IdentityEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$IdentityEntriesTable, IdentityEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $IdentityEntriesTable,
+                    IdentityEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -9386,7 +9395,16 @@ class $$FollowEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$FollowEntriesTable, FollowEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $FollowEntriesTable,
+                    FollowEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -9801,7 +9819,16 @@ class $$EventEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$EventEntriesTable, EventEntry>(table),
+                  BaseReferences<_$AppDatabase, $EventEntriesTable, EventEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -9993,7 +10020,16 @@ class $$MediaCacheEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$MediaCacheEntriesTable, MediaCacheEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $MediaCacheEntriesTable,
+                    MediaCacheEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10212,7 +10248,19 @@ class $$InboundFollowRequestEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $InboundFollowRequestEntriesTable,
+                    InboundFollowRequestEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $InboundFollowRequestEntriesTable,
+                    InboundFollowRequestEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10414,7 +10462,19 @@ class $$OutboundFollowRequestEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $OutboundFollowRequestEntriesTable,
+                    OutboundFollowRequestEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OutboundFollowRequestEntriesTable,
+                    OutboundFollowRequestEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10647,7 +10707,18 @@ class $$OutboundQueueEntriesTableTableManager
                 itemType: itemType,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$OutboundQueueEntriesTable, OutboundQueueEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OutboundQueueEntriesTable,
+                    OutboundQueueEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -10906,7 +10977,19 @@ class $$UnknownEnvelopeItemEntriesTableTableManager
                 receivedAt: receivedAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $UnknownEnvelopeItemEntriesTable,
+                    UnknownEnvelopeItemEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $UnknownEnvelopeItemEntriesTable,
+                    UnknownEnvelopeItemEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -11123,7 +11206,18 @@ class $$FeedKeyHistoryEntriesTableTableManager
                 validUntil: validUntil,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$FeedKeyHistoryEntriesTable, FeedKeyHistoryEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $FeedKeyHistoryEntriesTable,
+                    FeedKeyHistoryEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -11361,7 +11455,19 @@ class $$FollowFeedKeyHistoryEntriesTableTableManager
                 validUntil: validUntil,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $FollowFeedKeyHistoryEntriesTable,
+                    FollowFeedKeyHistoryEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $FollowFeedKeyHistoryEntriesTable,
+                    FollowFeedKeyHistoryEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -11586,7 +11692,19 @@ class $$PendingKeyDistributionEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $PendingKeyDistributionEntriesTable,
+                    PendingKeyDistributionEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PendingKeyDistributionEntriesTable,
+                    PendingKeyDistributionEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -11845,7 +11963,18 @@ class $$PairedRelayEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$PairedRelayEntriesTable, PairedRelayEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PairedRelayEntriesTable,
+                    PairedRelayEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -12070,7 +12199,19 @@ class $$PendingCardDistributionEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $PendingCardDistributionEntriesTable,
+                    PendingCardDistributionEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PendingCardDistributionEntriesTable,
+                    PendingCardDistributionEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -12270,7 +12411,19 @@ class $$RelayFanoutStateEntriesTableTableManager
                 unpairNotifyAttempts: unpairNotifyAttempts,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $RelayFanoutStateEntriesTable,
+                    RelayFanoutStateEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RelayFanoutStateEntriesTable,
+                    RelayFanoutStateEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -12522,7 +12675,16 @@ class $$VoiceRoomEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$VoiceRoomEntriesTable, VoiceRoomEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $VoiceRoomEntriesTable,
+                    VoiceRoomEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -12739,7 +12901,19 @@ class $$VoiceRoomParticipantEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $VoiceRoomParticipantEntriesTable,
+                    VoiceRoomParticipantEntry
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $VoiceRoomParticipantEntriesTable,
+                    VoiceRoomParticipantEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -13090,7 +13264,16 @@ class $$RoomEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$RoomEntriesTable, RoomEntry>(table),
+                  BaseReferences<_$AppDatabase, $RoomEntriesTable, RoomEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -13317,7 +13500,16 @@ class $$RoomMemberEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$RoomMemberEntriesTable, RoomMemberEntry>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RoomMemberEntriesTable,
+                    RoomMemberEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -13534,7 +13726,18 @@ class $$RoomKeyHistoryEntriesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$RoomKeyHistoryEntriesTable, RoomKeyHistoryEntry>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $RoomKeyHistoryEntriesTable,
+                    RoomKeyHistoryEntry
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

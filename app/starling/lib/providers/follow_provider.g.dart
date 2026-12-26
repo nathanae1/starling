@@ -196,7 +196,7 @@ final class FollowServiceProvider
   }
 }
 
-String _$followServiceHash() => r'4a56f98f8d001ff745d210800a4b26a71c6fc391';
+String _$followServiceHash() => r'56bdf3304ba52cd2f3ffcbffddda11632e4197be';
 
 /// Convenience: assemble the connection card we share via QR. Returns
 /// `null` until the onion endpoint is available so the QR sheet can show

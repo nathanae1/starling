@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../services/background/ios_background_handler.dart';
 import '../services/lan_network_service.dart';
 import '../services/libp2p_network_service.dart';
 import '../services/libp2p_stream_server.dart';
@@ -238,7 +239,7 @@ class SyncController extends _$SyncController {
   @override
   SyncEngineState build() => SyncEngineState.idle;
 
-  Future<SyncReport> syncNow() async {
+  Future<SyncReport> syncNow({bool userInitiated = false}) async {
     if (state.phase == SyncRunPhase.syncing) {
       // Coalesce concurrent triggers — the in-flight sync's report is
       // what callers will see when it lands.
@@ -251,8 +252,34 @@ class SyncController extends _$SyncController {
     }
     state = state.copyWith(phase: SyncRunPhase.syncing, clearError: true);
     final engine = ref.read(syncEngineProvider);
+    final ContinuedProcessingSession? session = userInitiated
+        ? await IosBackgroundHandler.instance.beginContinuedTask(
+            kind: 'sync',
+            title: 'Syncing feeds',
+            subtitle: 'Checking friends…',
+            totalUnits: 1,
+          )
+        : null;
     try {
-      final report = await engine.syncNow();
+      var peerTotal = 0;
+      final report = await engine.syncNow(
+        onProgress: session == null
+            ? null
+            : (completed, total) {
+                peerTotal = total;
+                // Reserve +1 unit for the post-pull relay reconcile pass.
+                unawaited(
+                  session.updateProgress(
+                    completedUnits: completed,
+                    totalUnits: total + 1,
+                    subtitle: total == 0
+                        ? 'Checking relay…'
+                        : 'Synced $completed of $total friends…',
+                  ),
+                );
+              },
+        isCancelled: session == null ? null : () => session.isCancelled,
+      );
       state = SyncEngineState(
         phase: SyncRunPhase.idle,
         lastReport: report,
@@ -260,10 +287,12 @@ class SyncController extends _$SyncController {
       );
       // Plan 15: best-effort self-heal — re-push any own events the paired
       // relay is missing (e.g. published while it was unreachable). No-ops
-      // when no relay is paired.
-      unawaited(_reconcileRelay());
+      // when no relay is paired. Hand ownership of the continued task session
+      // to `_reconcileRelay` so the task stays alive through relay sync too.
+      unawaited(_reconcileRelay(session: session, peerTotal: peerTotal));
       return report;
     } catch (e) {
+      await session?.finish(success: false);
       // Users see the fixed "Sync problem" copy; the raw detail lives here.
       debugLog('sync', 'sync run failed: $e');
       state = state.copyWith(phase: SyncRunPhase.idle, lastError: e.toString());
@@ -271,8 +300,19 @@ class SyncController extends _$SyncController {
     }
   }
 
-  Future<void> _reconcileRelay() async {
+  Future<void> _reconcileRelay({
+    ContinuedProcessingSession? session,
+    int peerTotal = 0,
+  }) async {
     try {
+      if (session?.isCancelled == true) return;
+      if (session != null) {
+        await session.updateProgress(
+          completedUnits: peerTotal,
+          totalUnits: peerTotal + 1,
+          subtitle: 'Syncing with relay…',
+        );
+      }
       // Purge (and withdraw from the relay) any own events an older build
       // published with the mock content key. Reconcile itself never
       // mirrors such rows, so a failed pass here doesn't block it.
@@ -281,16 +321,40 @@ class SyncController extends _$SyncController {
       } catch (e) {
         debugLog('remediation', 'pass failed (retries next sync): $e');
       }
+      if (session?.isCancelled == true) return;
       // A2/A3: retry any pending card fan-out / wire unpair notify a
       // crash or Tor outage left behind, before the content pass.
       await ref.read(relayPairingServiceProvider).heal();
+      if (session?.isCancelled == true) return;
       final coord = await ref.read(relayPushCoordinatorProvider.future);
-      await coord?.reconcile();
+      await coord?.reconcile(
+        isCancelled: session == null ? null : () => session.isCancelled,
+        onProgress: session == null
+            ? null
+            : (completed, total, subtitle) {
+                final safeTotal = total < 1 ? 1 : total;
+                final safeDone = completed < 0
+                    ? 0
+                    : (completed > safeTotal ? safeTotal : completed);
+                unawaited(
+                  session.updateProgress(
+                    completedUnits: peerTotal + safeDone,
+                    totalUnits: peerTotal + safeTotal,
+                    subtitle: subtitle,
+                  ),
+                );
+              },
+      );
+      if (session?.isCancelled == true) return;
       // A7: freshen the paired-relay row (lastPushAt/lastError) the
       // connection-settings screen renders.
       await ref.read(pairedRelayControllerProvider.notifier).reload();
     } catch (_) {
       // Best-effort; the next sync pass retries.
+    } finally {
+      if (session != null) {
+        await session.finish(success: !session.isCancelled);
+      }
     }
   }
 }

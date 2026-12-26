@@ -136,13 +136,21 @@ class SyncEngine {
 
   /// Runs one sync pass. Returns a per-peer report so the UI can surface
   /// "syncing… 3/5 done" or "Bob unreachable."
-  Future<SyncReport> syncNow() async {
+  ///
+  /// Optional [onProgress] reports `(completedPeers, totalPeers)` as each
+  /// follow finishes (used by iOS 26 `BGContinuedProcessingTask`). Optional
+  /// [isCancelled] enables cooperative cancellation between peers and fetch
+  /// batches without advancing cursors prematurely or corrupting local state.
+  Future<SyncReport> syncNow({
+    void Function(int completedPeers, int totalPeers)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     final follows = await _storage.getFollows();
     _log(
       'syncNow start: follows=${follows.length} '
       '[${follows.map((f) => f.pubkey).join(",")}]',
     );
-    if (follows.isEmpty) {
+    if (follows.isEmpty || isCancelled?.call() == true) {
       return SyncReport(
         startedAt: _clock.nowUnixSeconds(),
         finishedAt: _clock.nowUnixSeconds(),
@@ -151,8 +159,25 @@ class SyncEngine {
     }
 
     final startedAt = _clock.nowUnixSeconds();
+    final total = follows.length;
+    var completed = 0;
+    onProgress?.call(0, total);
     final results = await Future.wait(
-      follows.map((follow) => _pool.run(() => _syncOnePeer(follow))),
+      follows.map(
+        (follow) => _pool.run(() async {
+          if (isCancelled?.call() == true) {
+            return PeerSyncReport(
+              pubkey: follow.pubkey,
+              status: PeerSyncStatus.unreachable,
+              error: 'cancelled',
+            );
+          }
+          final report = await _syncOnePeer(follow, isCancelled: isCancelled);
+          completed++;
+          onProgress?.call(completed, total);
+          return report;
+        }),
+      ),
     );
     return SyncReport(
       startedAt: startedAt,
@@ -172,7 +197,10 @@ class SyncEngine {
     return _pool.run(() => _syncOnePeer(follow));
   }
 
-  Future<PeerSyncReport> _syncOnePeer(Follow follow) async {
+  Future<PeerSyncReport> _syncOnePeer(
+    Follow follow, {
+    bool Function()? isCancelled,
+  }) async {
     _log(
       'syncOnePeer start pubkey=${follow.pubkey} lastSyncedAt=${follow.lastSyncedAt}',
     );
@@ -325,7 +353,9 @@ class SyncEngine {
           _clock.nowUnixSeconds(),
         );
       }
-      final drain = await _drainOutbound(currentFollow, connection);
+      final drain = isCancelled?.call() == true
+          ? const OutboundDrainResult(pushed: 0, dropped: 0, retried: 0)
+          : await _drainOutbound(currentFollow, connection);
       return PeerSyncReport(
         pubkey: follow.pubkey,
         status: PeerSyncStatus.upToDate,
@@ -334,9 +364,22 @@ class SyncEngine {
       );
     }
 
+    if (isCancelled?.call() == true) {
+      return PeerSyncReport(
+        pubkey: follow.pubkey,
+        status: PeerSyncStatus.unreachable,
+        error: 'cancelled',
+      );
+    }
+
     final _FetchOutcome fetched;
     try {
-      fetched = await _fetchMissing(connection, currentFollow, diff);
+      fetched = await _fetchMissing(
+        connection,
+        currentFollow,
+        diff,
+        isCancelled: isCancelled,
+      );
     } catch (e) {
       _log('envelope fetch failed for ${follow.pubkey}: $e');
       _reachability.markUnreachable(follow.pubkey, connection.transport, e);
@@ -366,7 +409,9 @@ class SyncEngine {
       'eventsUnfetched=${fetched.unfetched}',
     );
 
-    final drain = await _drainOutbound(currentFollow, connection);
+    final drain = isCancelled?.call() == true
+        ? const OutboundDrainResult(pushed: 0, dropped: 0, retried: 0)
+        : await _drainOutbound(currentFollow, connection);
 
     return PeerSyncReport(
       pubkey: follow.pubkey,
@@ -392,11 +437,18 @@ class SyncEngine {
   Future<_FetchOutcome> _fetchMissing(
     PeerConnection connection,
     Follow follow,
-    ManifestDiff diff,
-  ) async {
+    ManifestDiff diff, {
+    bool Function()? isCancelled,
+  }) async {
     final outcome = _FetchOutcome();
     final ids = diff.missingIds;
     for (var i = 0; i < ids.length; i += kFetchBatchSize) {
+      if (isCancelled?.call() == true) {
+        // Leave unfetched > 0 so _syncOnePeer holds the cursor and the next
+        // pass picks up the remaining ids cleanly.
+        outcome.unfetched += ids.length - i;
+        break;
+      }
       final batch = ids.sublist(i, math.min(i + kFetchBatchSize, ids.length));
       final Envelope envelope;
       try {

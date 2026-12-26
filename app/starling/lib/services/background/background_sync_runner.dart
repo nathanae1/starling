@@ -62,6 +62,7 @@ class BackgroundSyncRunner {
     DriftStorageService? storage;
     PeerReachabilityMonitor? monitor;
     TorService? tor;
+    TorHttpClient? torHttp;
     final lanHttp = http.Client();
     try {
       // --- Boot stack: same primitives as `main()` in main.dart, minus the
@@ -91,7 +92,6 @@ class BackgroundSyncRunner {
       // it with a budget. On timeout we drop back to LAN-only — circuits
       // weren't ready in time, and a BGTask handler can't keep waiting.
       LanNetworkService? torLan;
-      http.Client? torHttp;
       if (allowTor) {
         try {
           final arti = ArtiTorService();
@@ -159,11 +159,12 @@ class BackgroundSyncRunner {
         lanHttp.close();
       } catch (_) {}
       try {
+        torHttp?.close();
+      } catch (_) {}
+      try {
         await tor?.shutdown();
       } catch (_) {}
-      // `torHttp` (TorHttpClient) closes when its underlying sockets are
-      // dropped — no explicit close API. DriftStorageService likewise has
-      // no public close; the isolate exit handles both.
+      // DriftStorageService has no public close; the isolate exit handles it.
     }
   }
 

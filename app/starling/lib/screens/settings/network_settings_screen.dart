@@ -55,8 +55,9 @@ class NetworkSettingsScreen extends ConsumerWidget {
         child: Column(
           children: [
             _Header(
-              onRefresh: () =>
-                  ref.read(syncControllerProvider.notifier).syncNow(),
+              onRefresh: () => ref
+                  .read(syncControllerProvider.notifier)
+                  .syncNow(userInitiated: true),
               syncing: engineState.phase == SyncRunPhase.syncing,
             ),
             Expanded(

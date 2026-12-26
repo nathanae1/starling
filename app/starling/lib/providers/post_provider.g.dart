@@ -48,4 +48,4 @@ final class PostServiceProvider
   }
 }
 
-String _$postServiceHash() => r'ff1d6d2c13e99fadd91c380f49adbd1f9065921f';
+String _$postServiceHash() => r'4e33ee0a8cf32d71a9ccd13bd17cf0fc32e5f669';

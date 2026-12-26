@@ -22,6 +22,7 @@ tor-rtcompat.workspace = true
 tor-config.workspace = true
 tor-socksproto = { workspace = true, optional = true }
 safelog.workspace = true
+rustls.workspace = true
 libsqlite3-sys.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
