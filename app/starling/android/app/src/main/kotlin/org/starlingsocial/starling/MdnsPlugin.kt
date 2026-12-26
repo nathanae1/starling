@@ -1,4 +1,4 @@
-package dev.starling.starling
+package org.starlingsocial.starling
 
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -27,10 +27,10 @@ class MdnsPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     EventChannel.StreamHandler {
 
     companion object {
-        private const val METHOD_CHANNEL = "dev.starling.mdns"
-        private const val EVENT_CHANNEL = "dev.starling.mdns/peers"
+        private const val METHOD_CHANNEL = "org.starlingsocial.mdns"
+        private const val EVENT_CHANNEL = "org.starlingsocial.mdns/peers"
         private const val SERVICE_TYPE = "_starling._tcp."
-        private const val MULTICAST_LOCK_TAG = "dev.starling.mdns.lock"
+        private const val MULTICAST_LOCK_TAG = "org.starlingsocial.mdns.lock"
         private const val TAG = "MdnsPlugin"
     }
 

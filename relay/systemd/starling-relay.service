@@ -1,6 +1,6 @@
 [Unit]
 Description=Starling headless relay
-Documentation=https://github.com/starlinghome/starling
+Documentation=https://starlingsocial.org
 After=network-online.target
 Wants=network-online.target
 

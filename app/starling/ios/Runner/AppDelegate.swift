@@ -2,9 +2,9 @@ import BackgroundTasks
 import Flutter
 import UIKit
 
-private let kBackgroundSyncIdentifier = "dev.starling.app.background_sync"
-private let kBackgroundProcessingIdentifier = "dev.starling.app.background_processing"
-private let kBackgroundChannelName = "dev.starling.app/background_sync"
+private let kBackgroundSyncIdentifier = "org.starlingsocial.starling.background_sync"
+private let kBackgroundProcessingIdentifier = "org.starlingsocial.starling.background_processing"
+private let kBackgroundChannelName = "org.starlingsocial.background_sync"
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {

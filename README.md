@@ -2,8 +2,8 @@
 
 A private, peer-to-peer social feed. No servers, no ads, no algorithm. End-to-end encrypted, runs on your phone.
 
-**Home:** [starlinghome.app](https://starlinghome.app) *(site coming soon)*
-**Contact:** `hello@starlinghome.app` · **Security:** `security@starlinghome.app` · **Support:** `support@starlinghome.app`
+**Home:** [starlingsocial.org](https://starlingsocial.org) *(site coming soon)*
+**Contact:** `hello@starlingsocial.org` · **Security:** `security@starlingsocial.org` · **Support:** `support@starlingsocial.org`
 
 Starling is a social feed for your real friends. You post photos and captions; the people you've added see them in chronological order. There is no explore page, no suggested users, no infinite scroll, and no company between you and your friends. Your posts live on your phone, encrypted, and sync directly to your friends' phones over LAN or Tor.
 

@@ -111,8 +111,8 @@
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>dev.starling.app.background_sync</string>
-		<string>dev.starling.app.background_processing</string>
+		<string>org.starlingsocial.starling.background_sync</string>
+		<string>org.starlingsocial.starling.background_processing</string>
 	</array>
 </dict>
 </plist>

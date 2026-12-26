@@ -34,8 +34,10 @@ class QrScannerException implements Exception {
 class MethodChannelQrScannerService implements QrScannerService {
   MethodChannelQrScannerService();
 
-  static const _methodChannel = MethodChannel('dev.starling.qr_scanner');
-  static const _eventChannel = EventChannel('dev.starling.qr_scanner/scans');
+  static const _methodChannel = MethodChannel('org.starlingsocial.qr_scanner');
+  static const _eventChannel = EventChannel(
+    'org.starlingsocial.qr_scanner/scans',
+  );
 
   Stream<String>? _scans;
 
@@ -62,5 +64,5 @@ class MethodChannelQrScannerService implements QrScannerService {
       _scans ??= _eventChannel.receiveBroadcastStream().cast<String>();
 
   @override
-  String get platformViewType => 'dev.starling.qr_scanner_view';
+  String get platformViewType => 'org.starlingsocial.qr_scanner_view';
 }

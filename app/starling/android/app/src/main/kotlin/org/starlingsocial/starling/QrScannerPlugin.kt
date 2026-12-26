@@ -1,4 +1,4 @@
-package dev.starling.starling
+package org.starlingsocial.starling
 
 import android.Manifest
 import android.app.Activity
@@ -41,9 +41,9 @@ class QrScannerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     PluginRegistry.RequestPermissionsResultListener {
 
     companion object {
-        private const val METHOD_CHANNEL = "dev.starling.qr_scanner"
-        private const val EVENT_CHANNEL = "dev.starling.qr_scanner/scans"
-        private const val VIEW_TYPE = "dev.starling.qr_scanner_view"
+        private const val METHOD_CHANNEL = "org.starlingsocial.qr_scanner"
+        private const val EVENT_CHANNEL = "org.starlingsocial.qr_scanner/scans"
+        private const val VIEW_TYPE = "org.starlingsocial.qr_scanner_view"
         private const val PERMISSION_REQUEST_CODE = 8081
         private const val TAG = "QrScannerPlugin"
     }

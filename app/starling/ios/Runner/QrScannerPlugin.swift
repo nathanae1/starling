@@ -7,15 +7,15 @@ import UIKit
 /// native code is intentionally narrow: detect a QR payload, hand the string
 /// to Flutter, let the Dart layer drive UI and retry policy.
 public class QrScannerPlugin: NSObject, FlutterPlugin {
-  private static let methodChannelName = "dev.starling.qr_scanner"
-  private static let eventChannelName = "dev.starling.qr_scanner/scans"
-  private static let viewType = "dev.starling.qr_scanner_view"
+  private static let methodChannelName = "org.starlingsocial.qr_scanner"
+  private static let eventChannelName = "org.starlingsocial.qr_scanner/scans"
+  private static let viewType = "org.starlingsocial.qr_scanner_view"
 
   private let session = AVCaptureSession()
   private let metadataOutput = AVCaptureMetadataOutput()
   private let metadataDelegate = QrMetadataDelegate()
   private var sessionConfigured = false
-  private var sessionQueue = DispatchQueue(label: "dev.starling.qr_scanner.session")
+  private var sessionQueue = DispatchQueue(label: "org.starlingsocial.qr_scanner.session")
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = QrScannerPlugin()

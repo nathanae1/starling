@@ -11,7 +11,8 @@ import 'background_sync_runner.dart';
 /// dispatcher.
 ///
 /// The unique task name used by `registerPeriodicTask` and `cancelByUniqueName`.
-const String kBackgroundSyncTaskName = 'dev.starling.app.background_sync';
+const String kBackgroundSyncTaskName =
+    'org.starlingsocial.starling.background_sync';
 
 /// Periodic frequency. Android's WorkManager clamps to a minimum of 15
 /// minutes; we ask for that. Doze and battery-saver may delay further.

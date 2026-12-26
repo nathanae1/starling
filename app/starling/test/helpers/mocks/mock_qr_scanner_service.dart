@@ -29,7 +29,7 @@ class MockQrScannerService implements QrScannerService {
   Stream<String> get scans => _controller.stream;
 
   @override
-  String get platformViewType => 'dev.starling.qr_scanner_view.mock';
+  String get platformViewType => 'org.starlingsocial.qr_scanner_view.mock';
 
   Future<void> dispose() => _controller.close();
 }
