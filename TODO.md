@@ -73,7 +73,7 @@ is no `15-desktop-relay.md`.)
 
 - [x] `support@starlinghome.app` email (forwards to personal Gmail via Porkbun)
 - [ ] Publish `security.txt` at `starlinghome.app/.well-known/security.txt` (RFC 9116) with `security@starlinghome.app` + response policy
-- [ ] Pick open-source license (AGPL fits the "can't be acquired and closed" framing)
+- [x] Pick open-source license (`MIT OR Apache-2.0`)
 - [ ] Pick public repo host (GitHub default); decide PR policy (accepting / not accepting yet)
 - [ ] Crash reporting decision — no-servers ethos rules out Sentry/Crashlytics; either accept blind post-launch debugging or add opt-in local crash-log export
 - [ ] Short threat-model writeup (LAN mDNS leakage, iOS background limits, recovery-phrase loss)
