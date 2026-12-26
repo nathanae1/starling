@@ -8,11 +8,11 @@ import Network
 /// `peer-lost` events to Dart. All policy (filter against follows, schedule
 /// rescans, etc.) lives in Dart.
 public class MdnsPlugin: NSObject, FlutterPlugin {
-  private static let methodChannelName = "dev.starling.mdns"
-  private static let eventChannelName = "dev.starling.mdns/peers"
+  private static let methodChannelName = "org.starlingsocial.mdns"
+  private static let eventChannelName = "org.starlingsocial.mdns/peers"
   private static let serviceType = "_starling._tcp"
 
-  private let queue = DispatchQueue(label: "dev.starling.mdns")
+  private let queue = DispatchQueue(label: "org.starlingsocial.mdns")
   private let streamHandler = MdnsStreamHandler()
 
   private var listener: NWListener?

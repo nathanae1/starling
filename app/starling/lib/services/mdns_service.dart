@@ -50,9 +50,9 @@ class MethodChannelMdnsService implements MdnsService {
     MethodChannel? methodChannel,
     EventChannel? eventChannel,
   }) : _methodChannel =
-           methodChannel ?? const MethodChannel('dev.starling.mdns'),
+           methodChannel ?? const MethodChannel('org.starlingsocial.mdns'),
        _eventChannel =
-           eventChannel ?? const EventChannel('dev.starling.mdns/peers');
+           eventChannel ?? const EventChannel('org.starlingsocial.mdns/peers');
 
   final MethodChannel _methodChannel;
   final EventChannel _eventChannel;

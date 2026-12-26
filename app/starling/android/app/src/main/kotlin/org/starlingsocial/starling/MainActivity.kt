@@ -1,4 +1,4 @@
-package dev.starling.starling
+package org.starlingsocial.starling
 
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity

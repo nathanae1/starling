@@ -25,7 +25,7 @@ class IosBackgroundHandler {
   static final IosBackgroundHandler instance = IosBackgroundHandler._();
 
   static const MethodChannel _channel = MethodChannel(
-    'dev.starling.app/background_sync',
+    'org.starlingsocial.background_sync',
   );
 
   bool _installed = false;

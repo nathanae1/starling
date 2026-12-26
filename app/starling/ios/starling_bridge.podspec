@@ -11,9 +11,9 @@ Pod::Spec.new do |s|
     own copy of `ring` + `compiler_builtins`. Merging them gives the
     iOS linker exactly one copy of every shared dependency.
   DESC
-  s.homepage         = 'https://github.com/starling-app/starling'
+  s.homepage         = 'https://starlingsocial.org'
   s.license          = { :type => 'MIT OR Apache-2.0' }
-  s.author           = { 'Starling' => 'team@starling.app' }
+  s.author           = { 'Starling' => 'hello@starlingsocial.org' }
   s.source           = { :path => '.' }
 
   # Tracks the Flutter app's deployment target (ios/Podfile + Runner

@@ -6,19 +6,19 @@ Status snapshot (2026-07-02): App plans 01–14 substantially built. Plan 15 shi
 
 - [x] Enroll in Apple Developer Program (Individual, Team ID `QV68R7TWZJ`, renews 2027-05-03)
 - [ ] Enroll in Google Play Console ($25 one-time)
-- [x] Buy domain — `starlinghome.app` + `getstarlinghome.com` (short/defensive redirect), both on Porkbun
-- [x] Set up email forwarding at Porkbun (`support@`, `security@`, `hello@`, `legal@`, `abuse@`, `dmca@` → personal Gmail with `+starling.*` aliasing)
+- [x] Buy domain — `starlingsocial.org` (supersedes `starlinghome.app` + `getstarlinghome.com`)
+- [ ] Set up email forwarding for `starlingsocial.org` (`support@`, `security@`, `hello@`, `legal@`, `abuse@`, `dmca@` → personal Gmail with `+starling.*` aliasing)
 - [ ] `cd app/starling && flutter create . --platforms=macos,linux,windows` to scaffold desktop runners
-- [x] Point `getstarlinghome.com` → `starlinghome.app` via Porkbun URL forwarding (301)
+- [ ] Point `starlinghome.app` + `getstarlinghome.com` → `starlingsocial.org` via URL forwarding (301)
 
 ## Track A — iOS App Store
 
 - [x] Apple Developer account (Individual, Team ID `QV68R7TWZJ`)
-- [x] Register App ID with capabilities: App Groups, Associated Domains, Push Notifications, Communication Notifications
+- [ ] Register App ID (`org.starlingsocial.starling`) with capabilities: App Groups, Associated Domains, Push Notifications, Communication Notifications
 - [ ] Create the app record in App Store Connect (unlocks TestFlight)
 - [ ] Wire Team ID + bundle ID into `ios/Runner.xcodeproj` (Xcode → automatic signing should handle cert + profile)
-- [ ] Switch invite links from `starling://connect?card=…` (custom scheme) to Universal Links: `https://starlinghome.app/connect#card=…` (fragment payload — never sent to server)
-- [ ] Host `.well-known/apple-app-site-association` at `starlinghome.app` declaring `/connect` paths
+- [ ] Switch invite links from `starling://connect?card=…` (custom scheme) to Universal Links: `https://starlingsocial.org/connect#card=…` (fragment payload — never sent to server)
+- [ ] Host `.well-known/apple-app-site-association` at `starlingsocial.org` declaring `/connect` paths
 - [ ] Audit `ios/Runner/Info.plist`: `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`, `NSLocalNetworkUsageDescription`, `NSBonjourServices` (`_starling._tcp`), `UIBackgroundModes` (fetch, processing — no `voip` until Plan 16), `LSApplicationQueriesSchemes` if any
 - [ ] Audit `ios/Runner/Info.plist` purpose strings: camera, photo library, local network (Bonjour `_starling._tcp`), background modes
 - [ ] Privacy nutrition labels ("No data collected")
@@ -57,8 +57,8 @@ is no `15-desktop-relay.md`.)
 
 ## Track D — Marketing site
 
-- [x] Register domain (`starlinghome.app`)
-- [ ] Single-page landing site at `starlinghome.app` (Astro / 11ty / plain HTML on Cloudflare Pages or Netlify)
+- [x] Register domain (`starlingsocial.org`)
+- [ ] Single-page landing site at `starlingsocial.org` (Astro / 11ty / plain HTML on Cloudflare Pages or Netlify)
   - [ ] Hero: "no ads, no algorithm, no corporation"
   - [ ] How it works
   - [ ] Screenshots
@@ -71,8 +71,8 @@ is no `15-desktop-relay.md`.)
 
 ## Track E — Ops / legal / community
 
-- [x] `support@starlinghome.app` email (forwards to personal Gmail via Porkbun)
-- [ ] Publish `security.txt` at `starlinghome.app/.well-known/security.txt` (RFC 9116) with `security@starlinghome.app` + response policy
+- [ ] `support@starlingsocial.org` email forwarding
+- [ ] Publish `security.txt` at `starlingsocial.org/.well-known/security.txt` (RFC 9116) with `security@starlingsocial.org` + response policy
 - [x] Pick open-source license (`MIT OR Apache-2.0`)
 - [ ] Pick public repo host (GitHub default); decide PR policy (accepting / not accepting yet)
 - [ ] Crash reporting decision — no-servers ethos rules out Sentry/Crashlytics; either accept blind post-launch debugging or add opt-in local crash-log export
