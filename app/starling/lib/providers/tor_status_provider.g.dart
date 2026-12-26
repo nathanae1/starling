@@ -88,7 +88,7 @@ abstract class _$TorStatusPoller extends $Notifier<TorStatus> {
   TorStatus build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<TorStatus, TorStatus>;
     final element =
         ref.element
@@ -98,6 +98,6 @@ abstract class _$TorStatusPoller extends $Notifier<TorStatus> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

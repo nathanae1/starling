@@ -66,7 +66,7 @@ abstract class _$OnboardingProfileController extends $Notifier<Profile> {
   Profile build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<Profile, Profile>;
     final element =
         ref.element
@@ -76,6 +76,6 @@ abstract class _$OnboardingProfileController extends $Notifier<Profile> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

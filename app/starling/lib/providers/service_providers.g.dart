@@ -295,7 +295,7 @@ abstract class _$OnionAddress extends $Notifier<String?> {
   String? build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<String?, String?>;
     final element =
         ref.element
@@ -305,7 +305,7 @@ abstract class _$OnionAddress extends $Notifier<String?> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }
 
@@ -402,7 +402,7 @@ final class SignalingServiceProvider
   }
 }
 
-String _$signalingServiceHash() => r'90f3dce332eb44b125457ada0e2e775ba3e9fad0';
+String _$signalingServiceHash() => r'f340b3aaeebc89fe18315aa7cadb50377f3b80d0';
 
 @ProviderFor(clock)
 final clockProvider = ClockProvider._();

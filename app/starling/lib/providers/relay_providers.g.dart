@@ -57,7 +57,7 @@ abstract class _$PairedRelayController extends $AsyncNotifier<PairedRelay?> {
   FutureOr<PairedRelay?> build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<AsyncValue<PairedRelay?>, PairedRelay?>;
     final element =
         ref.element
@@ -67,7 +67,7 @@ abstract class _$PairedRelayController extends $AsyncNotifier<PairedRelay?> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }
 
