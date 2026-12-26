@@ -94,7 +94,8 @@ pub(crate) fn launch(
 
     let (service, request_stream) = client
         .launch_onion_service(svc_cfg)
-        .map_err(|e| anyhow!("launch onion service: {e}"))?;
+        .map_err(|e| anyhow!("launch onion service: {e}"))?
+        .ok_or_else(|| anyhow!("onion service disabled in config"))?;
 
     // Reverse proxy: every inbound BEGIN cell on virtual port 80 becomes a
     // TCP connection to 127.0.0.1:<local_port>.

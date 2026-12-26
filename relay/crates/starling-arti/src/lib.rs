@@ -15,8 +15,19 @@
 //!   check (required on the iOS/Android sandbox, wrong on a server).
 //! - the in-process SOCKS5 listener lives behind the default `socks`
 //!   feature (the phone needs it; the relay sets `default-features = false`).
+//!
+//! ## Arti 2.9.0 (`arti-client 0.49`) notes
+//! - XON/XOFF flow control (Proposal 324), Vegas congestion control, and
+//!   `tor-memquota` memory-quota tracking are built in and active by default.
+//! - Conflux (Proposal 329) is NOT yet wired into `arti-client` or
+//!   `tor-circmgr`'s circuit manager in Arti 2.9.0 (`tor-proto/conflux` and
+//!   `tor-circmgr/conflux` remain `__is_experimental` plumbing with no
+//!   `arti-client` feature or `TorClientConfig` knob). Once upstream Arti
+//!   exposes Conflux in `arti-client`, it can be enabled here without
+//!   changing the FFI or relay surface.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use arti_client::config::CfgPath;
@@ -48,7 +59,7 @@ pub enum InitMode {
 
 pub struct ArtiNode {
     runtime: TokioRustlsRuntime,
-    client: TorClient<TokioRustlsRuntime>,
+    client: Arc<TorClient<TokioRustlsRuntime>>,
     #[allow(dead_code)]
     data_dir: PathBuf,
     #[cfg(feature = "socks")]
@@ -91,6 +102,12 @@ impl ArtiNode {
             .build()
             .map_err(|e| anyhow!("build TorClientConfig: {e}"))?;
 
+        // tor-rtcompat 0.49 no longer configures a built-in rustls
+        // CryptoProvider and panics in `RustlsProvider::new()` if none has
+        // been installed for the process. Install `ring` idempotently (an
+        // `Err` simply means a provider was already installed earlier).
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
         let runtime = TokioRustlsRuntime::current()
             .context("acquire current tokio+rustls runtime")?;
 
@@ -109,7 +126,7 @@ impl ArtiNode {
 
         #[cfg(feature = "socks")]
         let (socks_port, socks_task) = {
-            let (port, task) = socks::spawn_listener(client.clone()).await?;
+            let (port, task) = socks::spawn_listener(Arc::clone(&client)).await?;
             (port, Some(task))
         };
 
