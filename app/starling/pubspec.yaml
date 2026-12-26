@@ -76,7 +76,7 @@ dependencies:
   # app, but the pub solver still evaluates Windows transitives).
   share_plus: ^12.0.2
 
-  # Native FFI for Plan 11 (Arti / Tor bridge — see native/arti_bridge/)
+  # Native FFI for Arti (Tor) + rust-libp2p (merged crate: native/starling_bridge/)
   ffi: ^2.1.0
 
   # Background sync (Plan 14). On Android `workmanager` wraps AndroidX

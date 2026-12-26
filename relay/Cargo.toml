@@ -8,7 +8,7 @@
 # `starling-arti` is ALSO consumed by the phone's FFI bridge
 # (app/starling/native/starling_bridge) via a path dependency, so the
 # arti/tor version pins here MUST stay identical to the ones that crate
-# relied on. See app/plans/15-headless-relay.md.
+# relied on. See relay/plans/relay-spec.md (and app/plans/archive/15-headless-relay.md).
 
 [workspace]
 resolver = "2"
