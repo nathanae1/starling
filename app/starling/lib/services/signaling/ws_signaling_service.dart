@@ -8,12 +8,20 @@ import '../../server/handlers/signaling_handler.dart';
 import '../crypto_service.dart';
 import '../signaling_service.dart';
 import '../types.dart';
+import 'tor_websocket.dart';
 
 /// Lazy lookup that returns the currently best-validated [PeerConnection]
 /// for the given pubkey, or null if no transport is reachable. Backed by
 /// `PeerConnectionFactory.resolve` in production. Kept as a closure so
 /// [IdentityGraph.buildSignaling] doesn't depend on reachability state.
 typedef PeerConnectionLookup = Future<PeerConnection?> Function(String pubkey);
+
+/// Local TCP endpoint of Arti's in-process SOCKS5 proxy.
+typedef SocksProxyEndpoint = ({String host, int port});
+
+/// Lazy lookup returning the currently bound Arti SOCKS5 proxy endpoint, or
+/// `null` when Tor is disabled or has not finished bootstrapping yet.
+typedef SocksProxyLookup = SocksProxyEndpoint? Function();
 
 /// WebSocket-based [SignalingService] implementation.
 ///
@@ -30,10 +38,16 @@ class WsSignalingService implements SignalingService {
     required PeerConnectionLookup peerFactory,
     required this.localPubkey,
     required this.localSecretKey,
-  }) : _peerFactory = peerFactory;
+    SocksProxyLookup? socksProxyLookup,
+    Duration torConnectTimeout = const Duration(seconds: 30),
+  }) : _peerFactory = peerFactory,
+       _socksProxyLookup = socksProxyLookup,
+       _torConnectTimeout = torConnectTimeout;
 
   final CryptoService crypto;
   final PeerConnectionLookup _peerFactory;
+  final SocksProxyLookup? _socksProxyLookup;
+  final Duration _torConnectTimeout;
 
   /// Our Ed25519 public key (Crockford-base32-encoded).
   final String localPubkey;
@@ -78,15 +92,36 @@ class WsSignalingService implements SignalingService {
       Uint8List.fromList(utf8.encode(message)),
     );
 
-    final webSocket = IOWebSocketChannel.connect(
-      wsUri,
-      headers: {
-        'X-Starling-Pubkey': localPubkey,
-        'X-Starling-Sig': base64.encode(sig),
-        'X-Starling-Timestamp': timestamp,
-      },
-    );
-    await webSocket.ready;
+    final headers = <String, String>{
+      'X-Starling-Pubkey': localPubkey,
+      'X-Starling-Sig': base64.encode(sig),
+      'X-Starling-Timestamp': timestamp,
+    };
+
+    final useTor =
+        peerConn.transport.dialsViaTor ||
+        httpUri.host.toLowerCase().endsWith('.onion');
+
+    final IOWebSocketChannel webSocket;
+    if (useTor) {
+      final proxy = _socksProxyLookup?.call();
+      if (proxy == null || proxy.port <= 0) {
+        throw StateError(
+          'Tor SOCKS5 proxy is unavailable for ${peer.pubkey} — '
+          'wait for Tor to bootstrap',
+        );
+      }
+      webSocket = await connectTorWebSocket(
+        uri: wsUri,
+        socksHost: proxy.host,
+        socksPort: proxy.port,
+        headers: headers,
+        timeout: _torConnectTimeout,
+      );
+    } else {
+      webSocket = IOWebSocketChannel.connect(wsUri, headers: headers);
+      await webSocket.ready;
+    }
 
     final channel = WebSocketSignalingChannel(
       remotePubkey: peer.pubkey,

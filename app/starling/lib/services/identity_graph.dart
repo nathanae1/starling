@@ -157,13 +157,18 @@ class IdentityGraph {
 
   /// Production signaling bound to this identity. [resolvePeer] is a lazy
   /// lookup so the caller can route through its own reachability state.
+  /// [socksProxyLookup] resolves Arti's local SOCKS5 proxy for `.onion` /
+  /// Tor-backed signaling endpoints (optional so LAN-only or unit-test
+  /// callers can omit it).
   WsSignalingService buildSignaling({
     required PeerConnectionLookup resolvePeer,
+    SocksProxyLookup? socksProxyLookup,
   }) => WsSignalingService(
     crypto: crypto,
     peerFactory: resolvePeer,
     localPubkey: identity.pubkey,
     localSecretKey: secretKey,
+    socksProxyLookup: socksProxyLookup,
   );
 
   /// The one place a [SyncEngine] is constructed. Transports and
