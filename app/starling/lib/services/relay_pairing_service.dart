@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../models/models.dart';
 import '../sync/sealed_delivery.dart';
+import 'background/ios_background_handler.dart';
 import 'clock.dart';
 import 'crypto_service.dart';
 import 'relay_pairing_initiator.dart';
@@ -106,9 +107,32 @@ class RelayPairingService {
     if (await _distributeCard(identity, secretKey)) {
       await _storage.setPendingCardFanout(false);
     }
-    // Backfill can be large; don't block the pairing UI on it.
+    // Backfill can be large; don't block the pairing UI on it, and wrap in an
+    // iOS 26 BGContinuedProcessingTask so locking the phone after pairing does
+    // not abort the history + photo upload over Tor.
     unawaited(
-      _pushCoordinatorLookup().then((coordinator) => coordinator?.backfill()),
+      IosBackgroundHandler.instance.runWithContinuedTask<void>(
+        kind: 'relay_backfill',
+        title: 'Syncing to relay',
+        subtitle: 'Uploading posts and photos…',
+        totalUnits: 1,
+        body: (session) async {
+          final coordinator = await _pushCoordinatorLookup();
+          if (coordinator == null || session.isCancelled) return;
+          await coordinator.backfill(
+            isCancelled: () => session.isCancelled,
+            onProgress: (completed, total, subtitle) {
+              unawaited(
+                session.updateProgress(
+                  completedUnits: completed,
+                  totalUnits: total,
+                  subtitle: subtitle,
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
     return result;
   }

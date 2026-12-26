@@ -65,6 +65,12 @@ class LifecycleManager {
   Timer? _shutdownTimer;
   DateTime? _pausedAt;
 
+  /// True when [onPause] (or the debounce timer) deferred service teardown
+  /// because an iOS 26 `BGContinuedProcessingTask` is still in flight. Once
+  /// all continued tasks drain while still paused, [_onContinuedTasksChanged]
+  /// runs the deferred teardown.
+  bool _deferredForContinuedTask = false;
+
   /// Memoized Tor init future. Any caller — initState, lifecycle resume,
   /// the port listener — gets back the same in-flight Future, so concurrent
   /// triggers (e.g. resume right after launch) don't double-init Arti.
@@ -148,10 +154,14 @@ class LifecycleManager {
     // settings screen. Init is idempotent and cheap.
     ForegroundServiceController.instance.init();
 
-    // Plan 14 Phase D: register the iOS BGTask Dart-side method channel
-    // so when AppDelegate fires `BGAppRefreshTask` / `BGProcessingTask`,
-    // the Swift handler can invoke `runBackgroundSync`. No-op on Android.
+    // Plan 14 Phase D + Wave 1 (#6): register the iOS BGTask Dart-side method
+    // channel so AppDelegate can invoke `runBackgroundSync` /
+    // `continuedTaskExpired`, and listen for active continued tasks so
+    // `onPause` does not tear down Tor/HTTP mid-upload. No-op on Android.
     IosBackgroundHandler.instance.install();
+    IosBackgroundHandler.instance.addActiveTasksListener(
+      _onContinuedTasksChanged,
+    );
 
     // Re-publish the onion service whenever the HTTP server's bound port
     // changes (initial start, post-restart rebind). Arti reuses the persisted
@@ -178,9 +188,13 @@ class LifecycleManager {
     _graphSub?.close();
     _graphSub = null;
     _boundGraph = null;
+    IosBackgroundHandler.instance.removeActiveTasksListener(
+      _onContinuedTasksChanged,
+    );
     _shutdownTimer?.cancel();
     _shutdownTimer = null;
     _pausedAt = null;
+    _deferredForContinuedTask = false;
     // Cancel any pending publish-retry timer so it can't fire after dispose.
     _onionPublisher.reset();
   }
@@ -195,6 +209,7 @@ class LifecycleManager {
   Future<void> onResume() async {
     final timer = _shutdownTimer;
     final pausedAt = _pausedAt;
+    final deferredForContinued = _deferredForContinuedTask;
     // _torInitFuture is nulled by _performShutdown; if it's null here the
     // previous shutdown already fired and a fresh pause-resume race set a
     // phantom timer. Re-init unconditionally instead of taking the "kept
@@ -205,9 +220,30 @@ class LifecycleManager {
     // re-init.
     _shutdownTimer = null;
     _pausedAt = null;
+    _deferredForContinuedTask = false;
     timer?.cancel();
 
-    if (servicesUp && timer != null && pausedAt != null) {
+    if (servicesUp && deferredForContinued) {
+      if (IosBackgroundHandler.instance.hasActiveContinuedTasks) {
+        _log(
+          'lifecycle=resumed (services kept live — iOS continued task still active)',
+        );
+        return;
+      }
+      if (pausedAt != null) {
+        final elapsed = DateTime.now().difference(pausedAt);
+        if (elapsed < _pauseDebounce) {
+          _log(
+            'lifecycle=resumed (services kept live — paused ${elapsed.inSeconds}s, under ${_pauseDebounce.inSeconds}s)',
+          );
+          return;
+        }
+        _log(
+          'lifecycle=resumed (suspended ${elapsed.inSeconds}s after continued task — forcing shutdown before re-init)',
+        );
+        _performShutdown(reason: 'suspended');
+      }
+    } else if (servicesUp && timer != null && pausedAt != null) {
       final elapsed = DateTime.now().difference(pausedAt);
       if (elapsed < _pauseDebounce) {
         _log(
@@ -249,6 +285,14 @@ class LifecycleManager {
       _log('lifecycle=paused (services already down)');
       return;
     }
+    if (IosBackgroundHandler.instance.hasActiveContinuedTasks) {
+      _pausedAt ??= DateTime.now();
+      _deferredForContinuedTask = true;
+      _shutdownTimer?.cancel();
+      _shutdownTimer = null;
+      _log('lifecycle=paused (iOS continued task active — deferring shutdown)');
+      return;
+    }
     _pausedAt ??= DateTime.now();
     if (_shutdownTimer != null) {
       _log('lifecycle=paused (shutdown already scheduled)');
@@ -258,8 +302,24 @@ class LifecycleManager {
       'lifecycle=paused (shutdown scheduled in ${_pauseDebounce.inSeconds}s)',
     );
     _shutdownTimer = Timer(_pauseDebounce, () {
+      if (IosBackgroundHandler.instance.hasActiveContinuedTasks) {
+        _shutdownTimer = null;
+        _deferredForContinuedTask = true;
+        _log(
+          'lifecycle=debounce elapsed (iOS continued task active — deferring shutdown)',
+        );
+        return;
+      }
       _performShutdown(reason: 'debounce elapsed');
     });
+  }
+
+  void _onContinuedTasksChanged() {
+    if (!_deferredForContinuedTask) return;
+    if (IosBackgroundHandler.instance.hasActiveContinuedTasks) return;
+    _deferredForContinuedTask = false;
+    if (_pausedAt == null) return;
+    _performShutdown(reason: 'continued tasks finished');
   }
 
   /// Tear down the HTTP server, Tor, libp2p, and the pumps. Invoked
@@ -272,11 +332,15 @@ class LifecycleManager {
     // Guard against the timer firing concurrent with onResume's cancel —
     // onResume nulls _pausedAt before invoking us explicitly, so an
     // explicit call passes through, but a stale timer callback bails.
-    if (_shutdownTimer == null && _pausedAt == null && reason != 'suspended') {
+    if (_shutdownTimer == null &&
+        _pausedAt == null &&
+        reason != 'suspended' &&
+        reason != 'continued tasks finished') {
       return;
     }
     _shutdownTimer = null;
     _pausedAt = null;
+    _deferredForContinuedTask = false;
     _log('lifecycle=shutdown ($reason)');
     final notifier = ref.read(httpServerControllerProvider.notifier);
     final tor = ref.read(torServiceProvider);

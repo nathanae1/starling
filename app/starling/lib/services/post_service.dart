@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../models/models.dart';
 import '../models/protocol_version.dart';
 import '../utils/debug_log.dart';
+import 'background/ios_background_handler.dart';
 import 'clock.dart';
 import 'content_key_service.dart';
 import 'crypto/feed_key_ratchet.dart';
@@ -34,6 +35,17 @@ abstract class PostService {
   Future<String> deletePost(String targetEventId);
 }
 
+/// Callback invoked after a post/delete is persisted so the relay push
+/// coordinator can mirror it to the paired relay with cooperative cancellation
+/// and progress updates for iOS 26 `BGContinuedProcessingTask`.
+typedef OnPublishedWithProgress =
+    Future<void> Function(
+      Event signed,
+      Uint8List encryptedBytes, {
+      bool Function()? isCancelled,
+      void Function(int completed, int total, String subtitle)? onProgress,
+    });
+
 /// Builds signed events, encrypts media, and persists both locally. Does NOT
 /// touch the outbound queue — that lands in Plan 07/11.
 ///
@@ -50,7 +62,9 @@ class DefaultPostService implements PostService {
     required Future<Identity?> Function() identityLookup,
     PostFanoutService fanout = PostFanoutService.noop,
     Future<void> Function(Event signed, Uint8List encryptedBytes)? onPublished,
+    OnPublishedWithProgress? onPublishedWithProgress,
     PublishLock? publishLock,
+    IosBackgroundHandler? backgroundHandler,
   }) : _contentKey = contentKey,
        _crypto = crypto,
        _storage = storage,
@@ -59,7 +73,9 @@ class DefaultPostService implements PostService {
        _identityLookup = identityLookup,
        _fanout = fanout,
        _onPublished = onPublished,
-       _publishLock = publishLock ?? PublishLock();
+       _onPublishedWithProgress = onPublishedWithProgress,
+       _publishLock = publishLock ?? PublishLock(),
+       _backgroundHandler = backgroundHandler ?? IosBackgroundHandler.instance;
 
   final ContentKeyService _contentKey;
   final CryptoService _crypto;
@@ -72,109 +88,194 @@ class DefaultPostService implements PostService {
   // relay push coordinator can mirror it to the paired relay (if any).
   final Future<void> Function(Event signed, Uint8List encryptedBytes)?
   _onPublished;
+  final OnPublishedWithProgress? _onPublishedWithProgress;
   final PublishLock _publishLock;
+  final IosBackgroundHandler _backgroundHandler;
 
   @override
   Future<String> createPost({
     required Uint8List photoBytes,
     required String caption,
-  }) => _publishLock.synchronized(() async {
-    final identity = await _identityLookup();
-    if (identity == null) {
-      throw StateError('createPost called before identity is loaded');
+  }) async {
+    final session = await _backgroundHandler.beginContinuedTask(
+      kind: 'publish',
+      title: 'Publishing post',
+      subtitle: 'Preparing photo…',
+      totalUnits: 3,
+    );
+    try {
+      return await _publishLock.synchronized(() async {
+        final identity = await _identityLookup();
+        if (identity == null) {
+          throw StateError('createPost called before identity is loaded');
+        }
+
+        // Allocate the next per-message sequence under the publish lock,
+        // derive the AEAD key once, and use it for both the post body
+        // (via signAndEncryptForAudience) and every media blob.
+        final msgSeq = identity.msgSeqCounter;
+        final msgKey = deriveMsgKey(identity.feedKey, msgSeq, _crypto);
+        debugLog(
+          'starling.media',
+          'pub createPost msgSeq=$msgSeq '
+              'feedKeyFp=${shortFingerprint(identity.feedKey)} '
+              'msgKeyFp=${shortFingerprint(msgKey)}',
+        );
+
+        final media = await _media.processAndStoreOwnPhoto(
+          photoBytes: photoBytes,
+          msgKey: msgKey,
+        );
+
+        final unsigned = Event(
+          version: kStarlingProtocolVersion,
+          id: '',
+          pubkey: identity.pubkey,
+          createdAt: _clock.nowUnixSeconds(),
+          kind: EventKind.post,
+          ref: null,
+          content: Uint8List.fromList(utf8.encode(caption)),
+          media: [
+            MediaRef(
+              hash: media.compressedHash,
+              mimeType: media.compressedMime,
+              size: media.compressedSize,
+            ),
+          ],
+          extensions: const {},
+          sig: Uint8List(0),
+        );
+
+        final result = _contentKey.signAndEncryptForAudience(
+          unsigned,
+          Audience.broadcast,
+          msgSeq: msgSeq,
+        );
+        final encryptedBytes = result.encrypted.toBytes();
+        await _storage.saveOwnEventWithEncrypted(result.signed, encryptedBytes);
+        // Persist the bumped counter so the next publish allocates a
+        // fresh msg_seq. Cleared/reset to 0 in KeyRotationService when
+        // feedKey rotates.
+        await _storage.saveIdentity(
+          identity.copyWith(msgSeqCounter: msgSeq + 1),
+        );
+        unawaited(
+          _finishRemoteDelivery(session, result.signed, encryptedBytes),
+        );
+        return result.signed.id;
+      });
+    } catch (_) {
+      await session.finish(success: false);
+      rethrow;
     }
-
-    // Allocate the next per-message sequence under the publish lock,
-    // derive the AEAD key once, and use it for both the post body
-    // (via signAndEncryptForAudience) and every media blob.
-    final msgSeq = identity.msgSeqCounter;
-    final msgKey = deriveMsgKey(identity.feedKey, msgSeq, _crypto);
-    debugLog(
-      'starling.media',
-      'pub createPost msgSeq=$msgSeq '
-          'feedKeyFp=${shortFingerprint(identity.feedKey)} '
-          'msgKeyFp=${shortFingerprint(msgKey)}',
-    );
-
-    final media = await _media.processAndStoreOwnPhoto(
-      photoBytes: photoBytes,
-      msgKey: msgKey,
-    );
-
-    final unsigned = Event(
-      version: kStarlingProtocolVersion,
-      id: '',
-      pubkey: identity.pubkey,
-      createdAt: _clock.nowUnixSeconds(),
-      kind: EventKind.post,
-      ref: null,
-      content: Uint8List.fromList(utf8.encode(caption)),
-      media: [
-        MediaRef(
-          hash: media.compressedHash,
-          mimeType: media.compressedMime,
-          size: media.compressedSize,
-        ),
-      ],
-      extensions: const {},
-      sig: Uint8List(0),
-    );
-
-    final result = _contentKey.signAndEncryptForAudience(
-      unsigned,
-      Audience.broadcast,
-      msgSeq: msgSeq,
-    );
-    final encryptedBytes = result.encrypted.toBytes();
-    await _storage.saveOwnEventWithEncrypted(result.signed, encryptedBytes);
-    // Persist the bumped counter so the next publish allocates a
-    // fresh msg_seq. Cleared/reset to 0 in KeyRotationService when
-    // feedKey rotates.
-    await _storage.saveIdentity(identity.copyWith(msgSeqCounter: msgSeq + 1));
-    unawaited(_fanout.fanout(encryptedBytes));
-    _notifyPublished(result.signed, encryptedBytes);
-    return result.signed.id;
-  });
+  }
 
   @override
-  Future<String> deletePost(String targetEventId) => _publishLock.synchronized(
-    () async {
-      final identity = await _identityLookup();
-      if (identity == null) {
-        throw StateError('deletePost called before identity is loaded');
+  Future<String> deletePost(String targetEventId) async {
+    final session = await _backgroundHandler.beginContinuedTask(
+      kind: 'delete',
+      title: 'Deleting post',
+      subtitle: 'Updating friends and relay…',
+      totalUnits: 3,
+    );
+    try {
+      return await _publishLock.synchronized(() async {
+        final identity = await _identityLookup();
+        if (identity == null) {
+          throw StateError('deletePost called before identity is loaded');
+        }
+
+        final msgSeq = identity.msgSeqCounter;
+
+        final unsigned = Event(
+          version: kStarlingProtocolVersion,
+          id: '',
+          pubkey: identity.pubkey,
+          createdAt: _clock.nowUnixSeconds(),
+          kind: EventKind.delete,
+          ref: targetEventId,
+          content: Uint8List(0),
+          media: const [],
+          extensions: const {},
+          sig: Uint8List(0),
+        );
+
+        final result = _contentKey.signAndEncryptForAudience(
+          unsigned,
+          Audience.broadcast,
+          msgSeq: msgSeq,
+        );
+        final encryptedBytes = result.encrypted.toBytes();
+        await _storage.saveOwnEventWithEncrypted(result.signed, encryptedBytes);
+        await _storage.saveIdentity(
+          identity.copyWith(msgSeqCounter: msgSeq + 1),
+        );
+        unawaited(
+          _finishRemoteDelivery(session, result.signed, encryptedBytes),
+        );
+        return result.signed.id;
+      });
+    } catch (_) {
+      await session.finish(success: false);
+      rethrow;
+    }
+  }
+
+  Future<void> _finishRemoteDelivery(
+    ContinuedProcessingSession session,
+    Event signed,
+    Uint8List encryptedBytes,
+  ) async {
+    try {
+      if (!session.isCancelled) {
+        await session.updateProgress(
+          completedUnits: 1,
+          totalUnits: 3,
+          subtitle: 'Sending to friends…',
+        );
+        try {
+          await _fanout.fanout(encryptedBytes);
+        } catch (_) {
+          // Best-effort fanout; unreachable followers pull on next sync.
+        }
       }
-
-      final msgSeq = identity.msgSeqCounter;
-
-      final unsigned = Event(
-        version: kStarlingProtocolVersion,
-        id: '',
-        pubkey: identity.pubkey,
-        createdAt: _clock.nowUnixSeconds(),
-        kind: EventKind.delete,
-        ref: targetEventId,
-        content: Uint8List(0),
-        media: const [],
-        extensions: const {},
-        sig: Uint8List(0),
-      );
-
-      final result = _contentKey.signAndEncryptForAudience(
-        unsigned,
-        Audience.broadcast,
-        msgSeq: msgSeq,
-      );
-      final encryptedBytes = result.encrypted.toBytes();
-      await _storage.saveOwnEventWithEncrypted(result.signed, encryptedBytes);
-      await _storage.saveIdentity(identity.copyWith(msgSeqCounter: msgSeq + 1));
-      unawaited(_fanout.fanout(encryptedBytes));
-      _notifyPublished(result.signed, encryptedBytes);
-      return result.signed.id;
-    },
-  );
-
-  void _notifyPublished(Event signed, Uint8List encryptedBytes) {
-    final cb = _onPublished;
-    if (cb != null) unawaited(cb(signed, encryptedBytes));
+      if (!session.isCancelled) {
+        await session.updateProgress(
+          completedUnits: 2,
+          totalUnits: 3,
+          subtitle: 'Uploading to relay…',
+        );
+        final cbWithProgress = _onPublishedWithProgress;
+        final cb = _onPublished;
+        try {
+          if (cbWithProgress != null) {
+            await cbWithProgress(
+              signed,
+              encryptedBytes,
+              isCancelled: () => session.isCancelled,
+              onProgress: (completed, total, subtitle) {
+                final safeTotal = total < 1 ? 1 : total;
+                final safeDone = completed < 0
+                    ? 0
+                    : (completed > safeTotal ? safeTotal : completed);
+                unawaited(
+                  session.updateProgress(
+                    completedUnits: 2 + safeDone,
+                    totalUnits: 2 + safeTotal,
+                    subtitle: subtitle,
+                  ),
+                );
+              },
+            );
+          } else if (cb != null) {
+            await cb(signed, encryptedBytes);
+          }
+        } catch (_) {
+          // Best-effort; the next reconcile pass heals a missed mirror.
+        }
+      }
+    } finally {
+      await session.finish(success: !session.isCancelled);
+    }
   }
 }

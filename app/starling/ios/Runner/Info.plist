@@ -94,11 +94,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<!-- Plan 14 Phase D — iOS background sync via BGTaskScheduler. Both
-	     task types are registered. BGAppRefreshTask fires in ~30s windows
-	     and runs LAN-only sync. BGProcessingTask fires when the device is
-	     plugged in and idle (often overnight) and runs Tor warm-bootstrap
-	     before sync. Identifiers must match the strings registered in
+	<!-- Plan 14 Phase D + Wave 1 #6 — iOS background sync via BGTaskScheduler.
+	     BGAppRefreshTask fires in ~30s windows and runs LAN-only sync.
+	     BGProcessingTask fires when the device is plugged in and idle (often
+	     overnight) and runs Tor warm-bootstrap before sync.
+	     BGContinuedProcessingTask (iOS 26+) uses the wildcard identifier below
+	     so user-initiated foreground syncs and post/relay uploads can finish
+	     in the background with system progress UI. Identifiers must match
 	     AppDelegate.swift. -->
 	<key>UIBackgroundModes</key>
 	<array>
@@ -113,6 +115,7 @@
 	<array>
 		<string>org.starlingsocial.starling.background_sync</string>
 		<string>org.starlingsocial.starling.background_processing</string>
+		<string>org.starlingsocial.starling.continued_sync.*</string>
 	</array>
 </dict>
 </plist>
