@@ -68,7 +68,7 @@ Today, every meaningful digital interaction goes through a corporation's server.
 
 It doesn't have to be this way. The technology to own your own digital life exists. It's just been too hard to use.
 
-Starling starts with the simplest possible case: a social feed that runs on your phone. No server to set up. No configuration. It just works. But if you want more availability — say, your posts to be reachable even when your phone is off — you can install Starling on an old phone and turn it into your personal server. One QR scan, one toggle. Now your content is available 24/7, running on hardware in your house.
+Starling starts with the simplest possible case: a social feed that runs on your phone. No server to set up. No configuration. It just works. But if you want more availability — say, your posts to be reachable even when your phone is off, or larger group voice calls — you can run the optional open-source Starling relay on a Raspberry Pi, home server, NAS, or VPS. Pair it with one QR scan, and your encrypted content is available 24/7 on hardware you control (and one relay can even host a whole friend group, still zero-knowledge).
 
 That's the first step. Once someone has a device running their social feed, adding messaging is natural. Then media storage. Then more. Each step is optional. Each step gives the user more control over their digital life. And none of it requires trusting a corporation.
 
@@ -80,16 +80,17 @@ The identity, encryption, and networking stack that Starling builds is the found
 - Post photos with captions to a private, friends-only feed
 - Add friends via QR code or invite link
 - End-to-end encrypted — your phone to theirs, no middleman
-- Comments and reactions
-- Works over WiFi (instant) and internet (via Tor, a few seconds)
+- Comments and likes
+- Works over WiFi (instant), direct IPv6, and Tor (a few seconds)
 - Feed key rotation: revoke access when you remove a friend
-- Spare-device relay: turn an old phone into your personal always-on server
+- Voice rooms: invite-only E2E audio calls with your friends
+- Optional standalone relay: zero-knowledge Rust binary for a Raspberry Pi / home server / VPS
 - Free. Open source. No account required beyond installing the app.
 
 **Phase 2** (what comes next):
-- Standalone relay: Rust binary for Raspberry Pi / VPS / self-hosters
 - Multi-device support: same identity on phone and laptop
 - Direct messaging
+- Desktop app
 
 ### Who this is for
 
@@ -103,7 +104,7 @@ It's not for people who want to go viral, build a following, or consume content 
 
 ### The trade-offs (honest version)
 
-Starling is slower than Instagram. Posts don't appear instantly — they appear when your phone and your friend's phone are both awake. Sometimes that's seconds. Sometimes it's hours. If you want real-time delivery, a spare-device relay solves that, but the phone-only experience is intentionally async.
+Starling is slower than Instagram. Posts don't appear instantly — they appear when your phone and your friend's phone are both awake. Sometimes that's seconds. Sometimes it's hours. If you want 24/7 availability, an optional self-hosted relay solves that, but the phone-only experience is intentionally async.
 
 There are no push notifications. Nobody buzzes your phone to pull you back in. You check Starling when you want to, not when it tells you to.
 

@@ -74,7 +74,7 @@ const int kFetchBatchSize = 100;
 const int kMaxCursorSkewSecs = 300;
 
 /// One-call orchestration for "pull what's new from every reachable
-/// follow." Mirrors the spec in `app/plans/09-lan-sync.md`:
+/// follow." Mirrors the spec in `app/plans/archive/09-lan-sync.md`:
 ///
 ///   for each followed pubkey:
 ///     resolve LAN peer (Plan 11/15 add Tor + relay)

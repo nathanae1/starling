@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
-/// Hand-written bindings to `native/arti_bridge/include/arti_bridge.h`.
-/// Layouts here MUST match the `#[repr(C)]` types in `arti_bridge/src/lib.rs`.
+/// Hand-written bindings to the `arti_*` surface in
+/// `native/starling_bridge/include/starling_bridge.h`.
+/// Layouts here MUST match the `#[repr(C)]` types in
+/// `native/starling_bridge/src/arti/`.
 ///
-/// On Android the shared library `libarti_bridge.so` is loaded by name from
-/// the per-arch `jniLibs/` directory; on iOS the static `arti_bridge.xcframework`
-/// is linked into the app binary, so we resolve symbols from `process()`.
+/// On Android the merged shared library `libstarling_bridge.so` is loaded by
+/// name from the per-arch `jniLibs/` directory; on iOS the static
+/// `starling_bridge.xcframework` is linked into the app binary, so we resolve
+/// symbols from `process()`.
 
 /// Status codes mirrored from the Rust C-API.
 class ArtiStatusCode {
@@ -23,7 +26,7 @@ class ArtiStatusCode {
 }
 
 /// Bootstrap modes accepted by [ArtiBindings.init]. Mirrors the
-/// `ARTI_BOOTSTRAP_*` constants in `arti_bridge/src/lib.rs`.
+/// `ARTI_BOOTSTRAP_*` constants in `native/starling_bridge/src/arti/`.
 class ArtiBootstrapMode {
   /// Synchronous full bootstrap. `arti_init` blocks until the client is
   /// ready for traffic. Foreground default.

@@ -3,20 +3,20 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
-/// Hand-written bindings to `native/libp2p_bridge/include/libp2p_bridge.h`.
-/// Layouts here MUST match the `#[repr(C)]` types in `libp2p_bridge/src/lib.rs`.
+/// Hand-written bindings to the `lp_*` surface in
+/// `native/starling_bridge/include/starling_bridge.h`.
+/// Layouts here MUST match the `#[repr(C)]` types in
+/// `native/starling_bridge/src/p2p/`.
 ///
-/// On Android the shared library `libp2p_bridge.so` is loaded by name from
-/// the per-arch `jniLibs/` directory; on iOS the static
-/// `libp2p_bridge.xcframework` is linked into the app binary, so we resolve
-/// symbols from `process()`. Note: the artifact name dropped the leading
-/// `lib` in Plan 11b so the CocoaPods-derived `-l"p2p_bridge"` flag resolves
-/// to `libp2p_bridge.a` inside the xcframework.
+/// On Android the merged shared library `libstarling_bridge.so` is loaded by
+/// name from the per-arch `jniLibs/` directory; on iOS the static
+/// `starling_bridge.xcframework` is linked into the app binary, so we resolve
+/// symbols from `process()`.
 ///
-/// Plan 11a — direct-connect transport tier via rust-libp2p (DCUtR + QUIC +
-/// Noise + yamux + Identify). The FFI shape mirrors `arti_bridge` (opaque
-/// handle, per-thread last-error slot, `catch_unwind` panic guards). The one
-/// addition is the Dart Native Port channel used to deliver Swarm events
+/// Direct-connect transport tier via rust-libp2p (QUIC + Noise + yamux +
+/// if-watch IPv6 enumeration). Shares the same FFI conventions as the Arti
+/// surface (opaque handle, per-thread last-error slot, `catch_unwind` panic
+/// guards), plus a Dart Native Port channel to deliver Swarm events
 /// asynchronously without blocking the FFI call site.
 class Libp2pStatusCode {
   /// Successful operation.
@@ -250,9 +250,9 @@ class Libp2pBindings {
 
   static Libp2pBindings? _instance;
 
-  /// Resolves the platform's libp2p_bridge library and caches the bindings.
-  /// Throws [UnsupportedError] on platforms where the crate isn't built
-  /// (desktop) so misuse fails loudly rather than silently loading the
+  /// Resolves the platform's merged `starling_bridge` library and caches the
+  /// bindings. Throws [UnsupportedError] on platforms where the crate isn't
+  /// built (desktop) so misuse fails loudly rather than silently loading the
   /// wrong library.
   factory Libp2pBindings.load() {
     final cached = _instance;

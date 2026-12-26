@@ -13,8 +13,8 @@ phone is asleep — for anyone who already runs a Linux box.
 
 > **Status.** This spec describes the shipped **R3** design (Plan 15). A prior
 > revision described a single-owner relay with a spare-device phone mode and
-> clearnet TLS; both were abandoned. See `app/plans/15-headless-relay.md` and
-> `app/plans/15b-r3-multi-endpoint-decision.md` for the history.
+> clearnet TLS; both were abandoned. See `app/plans/archive/15-headless-relay.md` and
+> `app/plans/archive/15b-r3-multi-endpoint-decision.md` for the history.
 
 ## Architecture
 

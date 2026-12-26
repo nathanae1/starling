@@ -1,4 +1,4 @@
-//! Starling headless relay binary. See `app/plans/15-headless-relay.md`.
+//! Starling headless relay binary. See `relay/plans/relay-spec.md`.
 
 mod admin_sock;
 mod config;

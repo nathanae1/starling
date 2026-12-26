@@ -16,7 +16,7 @@ Starling is the first product in a broader vision: a platform that makes self-ho
 2. **Free forever.** No monetization, no paid tiers, no managed hosting. This is a public good, not a business.
 3. **The crypto is invisible.** Users never see a key, a hash, or a signature. They see friends, posts, and photos. The encryption is load-bearing but silent.
 4. **Async by design.** Posts arrive when your friends are around, not instantly. This isn't a bug — it's a deliberate departure from addictive, always-on social media. The slower pace is the product.
-5. **Self-hosting is a gradient, not a prerequisite.** The app works phone-to-phone with zero setup. Running a relay on an old device is the first step up. Running a server on a VPS is the next. Each step gives more availability, not more features.
+5. **Self-hosting is a gradient, not a prerequisite.** The app works phone-to-phone with zero setup. Running the optional standalone Rust relay on a Raspberry Pi, home server, NAS, or VPS gives 24/7 availability (and hosts larger voice calls). Each step gives more availability, not lock-in.
 
 ## Architecture Overview
 
@@ -25,7 +25,7 @@ Starling is the first product in a broader vision: a platform that makes self-ho
 - **Ed25519 keypair** generated on device at first launch
 - Public key = identity, displayed as a short base32 string (e.g., `starling:a3kx9m...`)
 - Profile data (display name, bio, avatar) is a signed event, same as any other content
-- Key backup via seed phrase — but framed as "recovery phrase" in the UI, not crypto jargon
+- Key backup via a 24-word BIP-39 **recovery phrase** (framed in plain language, not crypto jargon)
 - No usernames, no central registry, no accounts
 
 ### Encryption
@@ -40,8 +40,8 @@ Identity Key (Ed25519)
        +-- encrypts all your events + media
 ```
 
-- **Feed key**: A symmetric key you generate. Posts are encrypted with the current epoch key, which advances forward via a hash ratchet (MegOLM-style). New followers receive the current key and can derive future keys but not past ones. You share it with each follower individually via X25519 Diffie-Hellman key exchange.
-- **At rest on device**: Local SQLite DB encrypted via SQLCipher. Media files encrypted with a device-local key stored in OS keychain.
+- **Feed key**: A symmetric key you generate. Each post's AEAD key is derived MegOLM-style from the epoch chain root and sequence number (`BLAKE2b-256(chainRoot || "starling-msg-key-v1" || u64_be(msg_seq))`). Feed keys are shared with each follower individually via X25519 Diffie-Hellman + `crypto_kdf` (context `"starfk00"`), and rotated to a fresh random key when a follower is removed.
+- **At rest on device**: Local SQLite DB encrypted via `sqlite3mc` (SQLCipher v4 mode). Media files encrypted with a device-local key stored in OS keychain.
 - **In transit**: Content payloads are E2E encrypted. LAN connections expose HTTP metadata (request paths, timing) to local network observers — accepted trade-off for LAN simplicity. Tor connections are fully private.
 - **On relay (if configured)**: Relay stores encrypted blobs it cannot decrypt. It sees only: pubkey, timestamps, blob sizes.
 
@@ -51,11 +51,11 @@ Everything is a **signed-then-encrypted event**:
 
 ```
 Event (plaintext, before encryption) {
-  version:    date-based protocol version (e.g., "2026-03-24")
+  version:    date-based protocol version (e.g., "2026-04-28")
   id:         blake2b_256(version + pubkey + created_at + kind + ref + content + media + extensions)
   pubkey:     creator's Ed25519 public key
   created_at: unix timestamp
-  kind:       1=post, 2=profile, 3=follow_list, 4=comment, 5=like, 6=delete (open enum — see protocol spec for ranges)
+  kind:       1=post, 2=profile, 3=follow_list, 4=comment, 5=like, 6=delete, 100-103=chatrooms (open enum — see protocol spec)
   ref:        optional reference to another event id
   content:    kind-specific payload
   media:      [{ hash, mime_type, size }]
@@ -67,8 +67,9 @@ EncryptedEvent (what gets stored in Envelopes) {
   pubkey:     creator's public key (plaintext, needed for routing)
   created_at: unix timestamp (plaintext, needed for sync)
   epoch:      feed key epoch number
+  msg_seq:    per-message key sequence within the epoch
   nonce:      random 24 bytes (unique per event)
-  payload:    XChaCha20-Poly1305(epoch_key, nonce, serialized Event)
+  payload:    XChaCha20-Poly1305(msg_key, nonce, serialized Event)
 }
 
 Envelope (what transports actually move) {
@@ -80,30 +81,30 @@ Envelope (what transports actually move) {
 
 Sign first, then encrypt. Followers decrypt, then verify signature. Media blobs encrypted separately with the same feed key, each with a random nonce.
 
-### Networking — Two-Tier Connectivity
+### Networking — Tiered Connectivity
 
 **Tier 1 — LAN (fastest, zero config):**
-- Phone runs a lightweight HTTP server on a high port
-- Discoverable via mDNS/Bonjour on local network
+- Phone runs a lightweight HTTP server (`shelf`) on a high port
+- Discoverable via mDNS/Bonjour (`_starling._tcp`) on the local network
 - Direct device-to-device sync, sub-second latency
-- Perfect for syncing with friends at school, at home, hanging out
+- Perfect for syncing with friends at home or hanging out
 
-**Tier 2 — Tor signaling + WAN hole-punch (fast, best-effort):**
-- Phone creates a Tor onion service via embedded Arti (Rust Tor client)
+**Tier 2 — Direct WAN (`libp2p-direct`, fast, best-effort):**
+- Merged Rust FFI bridge (`starling_bridge`) embeds `rust-libp2p` (QUIC + Noise + yamux) with local `if-watch` interface enumeration
+- Peers signal their global IPv6 QUIC multiaddrs over the pairwise-encrypted Tor signaling channel (`WsSignalingService`)
+- No STUN servers and no DCUtR hole-punching — zero external infrastructure
+- If direct IPv6 QUIC succeeds: sync flows directly with low latency
+- If either side lacks global IPv6 or carrier firewall drops inbound UDP: seamlessly falls back to Tor
+
+**Tier 3 — Tor phone-to-phone (universal fallback):**
+- Phone creates a Tor onion service via embedded Arti (inside `starling_bridge`)
 - `.onion` address is stable and included in the connection card
-- When two peers connect over Tor, they attempt to upgrade to a direct WAN connection:
-  1. Both peers discover their public IP:port via STUN
-  2. Exchange public endpoints over the Tor connection (small payload, latency acceptable)
-  3. Attempt simultaneous TCP/UDP open (NAT hole-punching)
-  4. If successful: data flows directly, 50-200ms latency
-  5. If failed (~30% of NAT configurations): fall back to Tor for data transfer
-- STUN servers are external infrastructure, but stateless and content-blind — they learn your IP (which they already see) and nothing else. App ships with public STUN defaults (Google, Cloudflare). Users can configure their own.
+- 3–5 second latency per request — acceptable for async feed sync
+- Onion service runs in foreground (iOS) or via opt-in foreground service (Android)
 
-**Tier 2 fallback — Tor data transfer:**
-- When hole-punching fails, all sync traffic flows over Tor
-- 3-5 second latency per request — acceptable for async feed sync
-- This is the universal fallback that always works
-- Onion service only runs in foreground (iOS) or via foreground service (Android opt-in)
+**Tier 4 — Standalone Relay (optional 24/7 fallback):**
+- If an Owner pairs a self-hosted Rust relay (`relay/`), the relay's per-Owner `.onion` is added to their Connection Card
+- Followers prefer phone-to-phone paths (LAN > `libp2p-direct` > Tor) and fall back to the relay `.onion` only when the phone is asleep or offline
 
 **Connection card** (encoded in QR codes / shareable links):
 ```
@@ -111,8 +112,9 @@ Sign first, then encrypt. Followers decrypt, then verify signature. Media blobs 
   pubkey: "ed25519_public_key",
   endpoints: [
     { type: "onion", address: "abc123...xyz.onion" },
-    { type: "relay", url: "https://..." }  // only if relay configured
-  ]
+    { type: "relay", address: "relay456...xyz.onion" }  // only if relay configured
+  ],
+  capabilities: ["pairwise-v1", "libp2p-direct-v1"]
 }
 ```
 
@@ -124,7 +126,7 @@ Starling is an **async social feed**, not a real-time messenger. Content propaga
 1. Build want list: for each followed pubkey, what events are we missing in the sync window (default 30 days)?
 2. Discover peers: mDNS scan (LAN) + connection card endpoints for followed accounts
 3. Exchange manifests with reachable peers: lightweight list of event IDs
-4. Pull missing events from fastest available source (LAN > relay > Tor)
+4. Pull missing events from fastest available source (`LAN > libp2p-direct > Tor > relay`)
 5. Decrypt, verify signatures, store locally
 6. Our device now serves this content to other peers who ask
 
@@ -158,25 +160,23 @@ Starling is an **async social feed**, not a real-time messenger. Content propaga
 
 ## Self-Hosting Gradient
 
-Starling works phone-to-phone with zero infrastructure. But availability improves as you add infrastructure you control:
+Starling works phone-to-phone with zero infrastructure. Availability (and voice call capacity) improves when you add infrastructure you control:
 
 **Level 0 — Phones only (default):**
-Content syncs when your phone and your friends' phones are online at the same time. Works great when you're physically together or both active. Content may be delayed when nobody with it is online.
+Content syncs when your phone and your friends' phones are online at the same time. Works great when you're physically together or both active. Content may be delayed when nobody with it is online. Voice rooms run as a serverless WebRTC mesh (up to 4 participants).
 
-**Level 1 — Spare device relay:**
-Install Starling on an old phone or tablet, pair it with your main device, leave it on WiFi. It becomes an always-on relay that serves your content 24/7 via Tor. Your friends can fetch your posts anytime, even when your main phone is off. Zero technical knowledge required — it's just another Starling install with a toggle flipped.
+**Level 1 — Standalone relay (Rust binary):**
+For self-hosters: a headless multi-owner Rust binary (`relay/`) that runs on a Raspberry Pi, a NAS, a VPS, or a Proxmox LXC container. Reachable per-Owner via Tor onion (zero-knowledge — stores encrypted blobs, can't read them), with an optional clearnet-UDP SFU (`[voice] enabled = true`) that hosts E2E-encrypted voice rooms beyond the 4-person phone mesh cap. *(An earlier spare-device phone relay tier was abandoned in favor of shipping the standalone Rust relay directly.)*
 
-**Level 2 — Standalone relay (Rust binary):**
-For self-hosters: a headless Rust binary that runs on a Raspberry Pi, a NAS, a VPS, or a Proxmox container. Reachable via domain + TLS or Tor onion. Same zero-knowledge model — stores encrypted blobs, can't read them.
-
-Each level adds availability, not features. The app is fully functional at Level 0.
+Each level adds availability, not lock-in. The app is fully functional at Level 0.
 
 ## The Broader Vision
 
 Starling is the steel thread. The identity system, encryption, P2P networking, and self-hosting patterns it establishes are the foundation for a larger ecosystem:
 
 - **Social feed** (Starling v1) — photos and posts with your real friends
-- **Messaging** — real-time chat, requires Level 1+ for reliable delivery
+- **Voice & rooms** — serverless WebRTC voice rooms (mesh) and durable group chatrooms, with opt-in relay SFU scaling
+- **Messaging** — direct messages built on the same identity and pairwise crypto layer
 - **Media sharing** — longer-form content, video
 - **And beyond** — each new capability is a module on the same identity and networking layer
 
@@ -184,36 +184,39 @@ The goal is to make self-hosting normal by starting with something people actual
 
 ## Tech Stack
 
-- **Mobile app**: Flutter (single codebase, iOS + Android + desktop)
-- **On-device server**: Dart `shelf` package
-- **Local storage**: SQLCipher (encrypted SQLite)
+- **Mobile app**: Flutter (single codebase, iOS + Android)
+- **On-device server**: Dart `shelf` + `shelf_router` + `shelf_web_socket`
+- **Local storage**: `drift` over `sqlite3mc` (SQLCipher v4 mode via Dart native asset hook)
 - **Crypto**: libsodium via `sodium` Dart package (v4, uses Dart native asset build hooks)
-- **Tor**: Arti (Rust Tor client) via FFI
-- **Relay (standalone)**: Rust, SQLite, single static binary
+- **Tor & direct WAN**: Arti (Tor) + `rust-libp2p` (IPv6 QUIC) via the merged `native/starling_bridge/` Rust FFI crate
+- **Voice**: `flutter_webrtc` (mesh + opt-in relay SFU)
+- **Relay (standalone)**: Rust workspace (`relay/`, 7 crates), SQLite, embedded Arti, `str0m` SFU, single static binary
 - **Serialization**: CBOR
 - **State management**: Riverpod (`flutter_riverpod` + `riverpod_generator`)
 
 ### Native Interop Strategy
 
-All native library interop (libsodium, Arti, SQLCipher) is isolated behind abstract Dart service interfaces: `CryptoService`, `TorService`, `StorageService`. App logic and UI depend only on these interfaces, never on FFI types directly. This gives testability (mock implementations), swappability (replace a native library without touching app logic), and an escape hatch to platform channels (Swift/Kotlin) if FFI proves unreliable for a specific service.
+All native library interop (libsodium, `starling_bridge` Arti/libp2p, `sqlite3mc`) is isolated behind abstract Dart service interfaces: `CryptoService`, `TorService`, `Libp2pService`, `StorageService`. App logic and UI depend only on these interfaces, never on FFI types directly. This gives testability (mock implementations), swappability (replace a native library without touching app logic), and an escape hatch to platform channels (Swift/Kotlin) if FFI proves unreliable for a specific service.
 
-## MVP Scope
+## Scope & Status
 
-Phase 1 — what ships first:
+**Built (v1 target):**
 1. Identity generation + recovery phrase backup
-2. Profile creation (name, avatar)
+2. Profile creation (name, avatar, bio)
 3. Post photos with captions
 4. Invite links + QR code scanning for follow flow
-5. Follow handshake with key exchange
+5. Follow handshake with X25519 key exchange
 6. LAN sync (mDNS discovery + local HTTP + manifest exchange)
-7. Tor onion service for WAN sync
-8. Chronological feed with lazy media loading
-9. Encrypted local storage
-10. Comments and reactions on posts
+7. Direct WAN (`libp2p-direct` IPv6 QUIC) + Tor onion service (Arti)
+8. Chronological feed with lazy media loading + backfill
+9. Encrypted local storage (`sqlite3mc`) + data export
+10. Comments and likes on posts
 11. Feed key rotation on unfollow
-12. Spare-device relay: turn an old phone into a personal always-on server
+12. Standalone Rust relay (`relay/`, R3 multi-owner, embedded Arti, opt-in SFU voice)
+13. Serverless WebRTC voice rooms (Plan 16) + durable chatrooms (Plan 17, gated behind `kChatroomsEnabled = false`)
 
-**Deferred**: Multi-device pairing, standalone Rust relay binary, direct WAN hole-punching, video, DMs, media cache management UI.
+**In progress:** Dart client for relay-hosted SFU voice (`app/plans/20-relay-hosted-voice.md`).
+**Deferred:** Multi-device pairing, direct messages, desktop Starling, video, room-scoped pull convergence (Plan 17 Phase H).
 
 ## Competitive Landscape
 
