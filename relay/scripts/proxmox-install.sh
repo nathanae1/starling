@@ -46,8 +46,8 @@ pct push "$CTID" "$(dirname "$0")/../config.example.toml" /root/config.example.t
 pct push "$CTID" "$(dirname "$0")/../systemd/starling-relay.service" /root/starling-relay.service
 # install-debian.sh expects ../config.example.toml and ../systemd/ relative
 # to itself; lay them out accordingly.
-pct exec "$CTID" -- bash -lc "mkdir -p /root/pkg/systemd && mv /root/config.example.toml /root/pkg/ && mv /root/starling-relay.service /root/pkg/systemd/ && mv /root/install-debian.sh /root/pkg/ && chmod +x /root/pkg/install-debian.sh && /root/pkg/install-debian.sh /root/starling-relay"
+pct exec "$CTID" -- bash -lc "mkdir -p /root/pkg/systemd /root/pkg/scripts && mv /root/config.example.toml /root/pkg/ && mv /root/starling-relay.service /root/pkg/systemd/ && mv /root/install-debian.sh /root/pkg/scripts/ && chmod +x /root/pkg/scripts/install-debian.sh && /root/pkg/scripts/install-debian.sh /root/starling-relay"
 
 echo
 echo "Done. Container $CTID is running the relay."
-echo "Pair a phone:  pct exec $CTID -- starling-relay pair --config /etc/starling-relay/config.toml --label my-phone"
+echo "Pair a phone:  pct exec $CTID -- sudo -u starling starling-relay pair --config /etc/starling-relay/config.toml --label my-phone"

@@ -69,6 +69,12 @@ cargo test --workspace          # 139 tests; 3 live-Tor tests are #[ignore]'d
 cargo build --release -p starling-relay
 ```
 
+Check the Proxmox installer staging and pairing hint without a Proxmox host:
+
+```sh
+bash scripts/test-proxmox-install.sh
+```
+
 Run the onion-boot smoke test (needs live Tor, ~30s):
 
 ```sh
