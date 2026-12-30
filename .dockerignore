@@ -1,0 +1,13 @@
+# The relay Dockerfile builds from the repository root, but its Rust
+# workspace and all compile-time path dependencies live under relay/.
+**
+!relay/
+!relay/**
+
+# Do not send local compilation output, runtime config or state.
+relay/target/
+relay/config.toml
+relay/data/
+relay/**/*.db
+relay/**/*.db-wal
+relay/**/*.db-shm
