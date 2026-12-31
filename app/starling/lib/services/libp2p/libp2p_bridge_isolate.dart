@@ -85,12 +85,18 @@ class _WorkerState {
         return _init(args);
       case 'listen':
         return _listen();
+      case 'rebind_network':
+        return _rebindNetwork();
       case 'observed_addrs':
         return _observedAddrs();
       case 'add_observed_addr':
         return _addObservedAddr(args);
       case 'dial_direct':
         return _dialDirect(args);
+      case 'dial_masque':
+        return _dialMasque(args);
+      case 'bind_masque_relay':
+        return _bindMasqueRelay(args);
       case 'open_stream':
         return _openStream(args);
       case 'stream_write':
@@ -154,6 +160,17 @@ class _WorkerState {
     final rc = _bindings.listen(_handle);
     if (rc != Libp2pStatusCode.ok) {
       return {'error': 'lp_listen rc=$rc: ${_lastError()}'};
+    }
+    return {};
+  }
+
+  Map<String, dynamic> _rebindNetwork() {
+    if (_handle == nullptr) {
+      return {};
+    }
+    final rc = _bindings.rebindNetwork(_handle);
+    if (rc != Libp2pStatusCode.ok) {
+      return {'error': 'lp_rebind_network rc=$rc: ${_lastError()}'};
     }
     return {};
   }
@@ -228,6 +245,69 @@ class _WorkerState {
     } finally {
       malloc.free(addrsPtr);
       malloc.free(peerPtr);
+    }
+  }
+
+  Map<String, dynamic> _dialMasque(Map<String, dynamic> args) {
+    if (_handle == nullptr) {
+      return {'error': 'bridge not initialized'};
+    }
+    final peerPtr = (args['peer_id'] as String).toNativeUtf8();
+    final relayPtr = (args['relay_addr'] as String).toNativeUtf8();
+    final fpPtr = (args['cert_fp'] as String).toNativeUtf8();
+    final tokenPtr = (args['token'] as String).toNativeUtf8();
+    final targetPtr = (args['target_addr'] as String).toNativeUtf8();
+    final timeoutMs = args['timeout_ms'] as int;
+    try {
+      final connId = _bindings.dialMasque(
+        _handle,
+        peerPtr,
+        relayPtr,
+        fpPtr,
+        tokenPtr,
+        targetPtr,
+        timeoutMs,
+      );
+      if (connId < 0) {
+        return {'error': 'dial_masque rc=$connId: ${_lastError()}'};
+      }
+      return {'conn_id': connId};
+    } finally {
+      malloc.free(targetPtr);
+      malloc.free(tokenPtr);
+      malloc.free(fpPtr);
+      malloc.free(relayPtr);
+      malloc.free(peerPtr);
+    }
+  }
+
+  Map<String, dynamic> _bindMasqueRelay(Map<String, dynamic> args) {
+    if (_handle == nullptr) {
+      return {'error': 'bridge not initialized'};
+    }
+    final relayPtr = (args['relay_addr'] as String).toNativeUtf8();
+    final fpPtr = (args['cert_fp'] as String).toNativeUtf8();
+    final tokenPtr = (args['token'] as String).toNativeUtf8();
+    final outBuf = malloc.allocate<Uint8>(256);
+    try {
+      final n = _bindings.bindMasqueRelay(
+        _handle,
+        relayPtr,
+        fpPtr,
+        tokenPtr,
+        outBuf,
+        256,
+      );
+      if (n < 0) {
+        return {'error': 'bind_masque_relay rc=$n: ${_lastError()}'};
+      }
+      final addr = String.fromCharCodes(outBuf.asTypedList(n));
+      return {'public_addr': addr};
+    } finally {
+      malloc.free(outBuf);
+      malloc.free(tokenPtr);
+      malloc.free(fpPtr);
+      malloc.free(relayPtr);
     }
   }
 

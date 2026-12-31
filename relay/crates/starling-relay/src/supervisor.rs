@@ -12,6 +12,7 @@ use anyhow::{anyhow, Context, Result};
 use starling_arti::ArtiNode;
 use starling_relay_admin::RelayControl;
 use starling_relay_http::{owner_router, Caps, OwnerCtx, SlotRegistrar, UnpairHandle, VoiceCtx};
+use starling_relay_quic::{derive_owner_relay_token, QuicRelayHandle};
 use starling_relay_storage::{owners, Db, PairedOwner};
 use starling_relay_voice::{voice_ws_router, VoiceHandle};
 use starling_wire::now_secs;
@@ -73,6 +74,10 @@ pub struct Supervisor {
     /// enabled. One server for all owners; each owner's router gets the
     /// `/ws/voice` route and a slot-registrar hook.
     voice: Option<(VoiceHandle, u16)>,
+    /// Optional blind QUIC relay (`(handle, token_secret)`) when `[quic_relay]`
+    /// is enabled (Wave 3 #10). Registers an owner-scoped token hash on pair /
+    /// restore and revokes it + drops active tunnels on unpair.
+    quic_relay: Option<(QuicRelayHandle, [u8; 32])>,
     owners: Mutex<HashMap<[u8; 32], OwnerTask>>,
     /// Count of Owner tasks currently holding a live listener. Surfaced in
     /// `/health` so a wedged owner (onion up, listener flapping) is visible.
@@ -114,6 +119,7 @@ impl Supervisor {
         admin_onion: String,
         port_range: (u16, u16),
         voice: Option<(VoiceHandle, u16)>,
+        quic_relay: Option<(QuicRelayHandle, [u8; 32])>,
     ) -> Self {
         let (unpair_tx, unpair_rx) = mpsc::unbounded_channel();
         Supervisor {
@@ -124,6 +130,7 @@ impl Supervisor {
             admin_onion,
             port_range,
             voice,
+            quic_relay,
             owners: Mutex::new(HashMap::new()),
             serving: Arc::new(AtomicUsize::new(0)),
             pair_lock: Mutex::new(()),
@@ -289,6 +296,11 @@ impl Supervisor {
         });
 
         self.owners.lock().await.insert(pubkey, OwnerTask { _onion: onion, join });
+        if let Some((handle, secret)) = &self.quic_relay {
+            let token = derive_owner_relay_token(secret, &pubkey);
+            let hash = starling_wire::blake2b256(&token);
+            handle.register_token_hash(pubkey, hash).await;
+        }
         Ok(address)
     }
 }
@@ -402,6 +414,9 @@ impl RelayControl for Supervisor {
         // End the owner's live calls and drop their slots from the live
         // registry (the DB rows go via the owner-delete cascade below).
         if let Some((handle, _)) = &self.voice {
+            handle.drop_owner(owner_pubkey).await;
+        }
+        if let Some((handle, _)) = &self.quic_relay {
             handle.drop_owner(owner_pubkey).await;
         }
         let conn = self.db.get()?;
@@ -530,6 +545,7 @@ mod tests {
             Caps::default(),
             "admin.onion".into(),
             range,
+            None,
             None,
         );
         (sup, db, media)
@@ -751,6 +767,7 @@ mod tests {
             "admin.onion".into(),
             (28970, 28979),
             Some((voice.clone(), 12)),
+            None,
         );
 
         let pk = [7u8; 32];

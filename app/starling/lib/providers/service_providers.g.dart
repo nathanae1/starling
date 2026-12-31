@@ -350,6 +350,63 @@ final class MdnsServiceProvider
 
 String _$mdnsServiceHash() => r'1de8778ad4d4820e900e0783e759f5367e88315e';
 
+/// Wave 2 (#9) — Wi-Fi Aware (iOS 26+ / Android API 26+) proximity discovery.
+/// Defaults to [DisabledWifiAwareService] on desktop/tests; `main()` overrides
+/// with [MethodChannelWifiAwareService] on mobile platforms.
+
+@ProviderFor(wifiAwareService)
+final wifiAwareServiceProvider = WifiAwareServiceProvider._();
+
+/// Wave 2 (#9) — Wi-Fi Aware (iOS 26+ / Android API 26+) proximity discovery.
+/// Defaults to [DisabledWifiAwareService] on desktop/tests; `main()` overrides
+/// with [MethodChannelWifiAwareService] on mobile platforms.
+
+final class WifiAwareServiceProvider
+    extends
+        $FunctionalProvider<
+          WifiAwareService,
+          WifiAwareService,
+          WifiAwareService
+        >
+    with $Provider<WifiAwareService> {
+  /// Wave 2 (#9) — Wi-Fi Aware (iOS 26+ / Android API 26+) proximity discovery.
+  /// Defaults to [DisabledWifiAwareService] on desktop/tests; `main()` overrides
+  /// with [MethodChannelWifiAwareService] on mobile platforms.
+  WifiAwareServiceProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'wifiAwareServiceProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$wifiAwareServiceHash();
+
+  @$internal
+  @override
+  $ProviderElement<WifiAwareService> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  WifiAwareService create(Ref ref) {
+    return wifiAwareService(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(WifiAwareService value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<WifiAwareService>(value),
+    );
+  }
+}
+
+String _$wifiAwareServiceHash() => r'6b7716c82765d10fffdfc60a22f85a40caf53db6';
+
 /// Identity-bound: production [WsSignalingService] from the graph. Rebuilt
 /// (and the old one's channels closed) if the identity changes.
 

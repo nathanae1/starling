@@ -28,6 +28,17 @@
 	<array>
 		<string>_starling._tcp</string>
 	</array>
+	<!-- Wave 2 (#9) — iOS 26+ Wi-Fi Aware (NAN) router-free proximity sync. -->
+	<key>NSWiFiAwareServices</key>
+	<dict>
+		<key>_starling-aware._tcp</key>
+		<dict>
+			<key>Publishable</key>
+			<dict/>
+			<key>Subscribable</key>
+			<dict/>
+		</dict>
+	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Starling reads photos from your library so you can share them with friends.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

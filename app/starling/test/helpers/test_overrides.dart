@@ -10,6 +10,7 @@ import 'package:starling/services/mdns_service.dart';
 import 'package:starling/services/signaling_service.dart';
 import 'package:starling/services/storage_service.dart';
 import 'package:starling/services/tor_service.dart';
+import 'package:starling/services/wifi_aware_service.dart';
 
 import 'mocks/mock_content_key_service.dart';
 import 'mocks/mock_crypto_service.dart';
@@ -35,6 +36,7 @@ List<Override> testOverrides({
   FeedKeyCache? feedKeyCache,
   TorService? tor,
   MdnsService? mdns,
+  WifiAwareService? wifiAware,
   SignalingService? signaling,
 }) => [
   storageServiceProvider.overrideWithValue(storage ?? MockStorageService()),
@@ -45,6 +47,9 @@ List<Override> testOverrides({
   feedKeyCacheProvider.overrideWithValue(feedKeyCache ?? FeedKeyCache()),
   torServiceProvider.overrideWithValue(tor ?? MockTorService()),
   mdnsServiceProvider.overrideWithValue(mdns ?? MockMdnsService()),
+  wifiAwareServiceProvider.overrideWithValue(
+    wifiAware ?? const DisabledWifiAwareService(),
+  ),
   signalingServiceProvider.overrideWithValue(
     signaling ?? MockSignalingService(),
   ),

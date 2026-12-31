@@ -33,6 +33,9 @@ private let kBackgroundChannelName = "org.starlingsocial.background_sync"
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MdnsPlugin") {
       MdnsPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "WifiAwarePlugin") {
+      WifiAwarePlugin.register(with: registrar)
+    }
     // Flutter 3.x exposes the engine's binary messenger via the
     // `applicationRegistrar` on the implicit-engine bridge, not directly
     // on the bridge itself. (`engineBridge.binaryMessenger` was removed.)

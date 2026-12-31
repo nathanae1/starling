@@ -49,6 +49,7 @@ PeerReachabilityMonitor peerReachabilityMonitor(Ref ref) {
 
   final monitor = PeerReachabilityMonitor(
     mdns: ref.watch(mdnsServiceProvider),
+    wifiAware: ref.watch(wifiAwareServiceProvider),
     tor: ref.watch(torServiceProvider),
     storage: ref.watch(storageServiceProvider),
     lanProbeClient: lanClient,

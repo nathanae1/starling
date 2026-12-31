@@ -6,7 +6,7 @@ import 'package:collection/collection.dart';
 class Endpoint {
   const Endpoint({required this.type, required this.address});
 
-  final String type; // "onion" or "relay"
+  final String type; // "onion", "relay", or "quic_relay"
   final String address;
 
   Map<String, dynamic> toMap() => {'type': type, 'address': address};
@@ -26,11 +26,54 @@ class Endpoint {
   String toString() => 'Endpoint(type: $type, address: $address)';
 }
 
+/// Parsed fields of a `quic_relay` [Endpoint] (Wave 3 #10, MASQUE CONNECT-UDP).
+///
+/// Encoded in [Endpoint.address] as:
+/// `<host>:<port>?fp=<base64url-sha256-cert-fp>&token=<bearer-token>`
+/// (IPv6 hosts use brackets: `[2001:db8::1]:4433?fp=...&token=...`).
+class QuicRelayEndpoint {
+  const QuicRelayEndpoint({
+    required this.relayAddr,
+    required this.certFingerprint,
+    required this.bearerToken,
+  });
+
+  final String relayAddr;
+  final String certFingerprint;
+  final String bearerToken;
+
+  Endpoint toEndpoint() => Endpoint(
+    type: 'quic_relay',
+    address: '$relayAddr?fp=$certFingerprint&token=$bearerToken',
+  );
+
+  static QuicRelayEndpoint? tryParse(Endpoint endpoint) {
+    if (endpoint.type != 'quic_relay') return null;
+    final qIdx = endpoint.address.indexOf('?');
+    if (qIdx <= 0) return null;
+    final relayAddr = endpoint.address.substring(0, qIdx).trim();
+    if (relayAddr.isEmpty) return null;
+    final query = Uri.splitQueryString(endpoint.address.substring(qIdx + 1));
+    final fp = query['fp']?.trim() ?? '';
+    final token = query['token']?.trim() ?? '';
+    if (fp.isEmpty || token.isEmpty) return null;
+    return QuicRelayEndpoint(
+      relayAddr: relayAddr,
+      certFingerprint: fp,
+      bearerToken: token,
+    );
+  }
+}
+
 class ConnectionCard {
   const ConnectionCard({
     required this.pubkey,
     this.endpoints = const [],
-    this.capabilities = const ['pairwise-v1', 'libp2p-direct-v1'],
+    this.capabilities = const [
+      'pairwise-v1',
+      'quic-direct-v1',
+      'libp2p-direct-v1',
+    ],
   });
 
   final String pubkey;

@@ -19,6 +19,7 @@
 		BF031FACC2E92CF96DD242BF /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A2AE5DC84DF150DC6181333 /* Pods_Runner.framework */; };
 		F1F108A100000001A0BCDE10 /* QrScannerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F108A100000002A0BCDE10 /* QrScannerPlugin.swift */; };
 		F1F108A100000003A0BCDE10 /* MdnsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F108A100000004A0BCDE10 /* MdnsPlugin.swift */; };
+		F1F108A100000005A0BCDE10 /* WifiAwarePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F108A100000006A0BCDE10 /* WifiAwarePlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 		D45DE12C987C989BB0C0C925 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		F1F108A100000002A0BCDE10 /* QrScannerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QrScannerPlugin.swift; sourceTree = "<group>"; };
 		F1F108A100000004A0BCDE10 /* MdnsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MdnsPlugin.swift; sourceTree = "<group>"; };
+		F1F108A100000006A0BCDE10 /* WifiAwarePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiAwarePlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -157,6 +159,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				F1F108A100000002A0BCDE10 /* QrScannerPlugin.swift */,
 				F1F108A100000004A0BCDE10 /* MdnsPlugin.swift */,
+				F1F108A100000006A0BCDE10 /* WifiAwarePlugin.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -410,6 +413,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				F1F108A100000001A0BCDE10 /* QrScannerPlugin.swift in Sources */,
 				F1F108A100000003A0BCDE10 /* MdnsPlugin.swift in Sources */,
+				F1F108A100000005A0BCDE10 /* WifiAwarePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

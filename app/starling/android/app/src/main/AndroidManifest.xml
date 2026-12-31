@@ -3,7 +3,21 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- Wave 2 (#9) — Wi-Fi Aware (NAN) router-free proximity discovery.
+         Android 13+ uses NEARBY_WIFI_DEVICES with neverForLocation; API 26–32
+         requires ACCESS_FINE_LOCATION. Hardware feature is optional so devices
+         without NAN gracefully fall back to mDNS-only. -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32"/>
+    <uses-feature
+        android:name="android.hardware.wifi.aware"
+        android:required="false"/>
     <!-- Plan 14 Phase B/C — background sync + foreground service.
          WorkManager survives reboots when this is granted. The foreground
          service runs with type=dataSync (Android 14+ requires the granular

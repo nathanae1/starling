@@ -17,6 +17,44 @@ pub struct Config {
     pub pairing_token_ttl_seconds: i64,
     pub local_port_range: [u16; 2],
     pub voice: VoiceConfig,
+    pub quic_relay: QuicRelayConfig,
+}
+
+/// `[quic_relay]` — optional blind QUIC relay via MASQUE `CONNECT-UDP`
+/// (RFC 9298, Wave 3 #10). Off by default, matching `[voice]` posture: opens
+/// one opt-in clearnet UDP port forwarding opaque QUIC packets for paired
+/// owners' friend circles without decrypting inner peer-to-peer traffic.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QuicRelayConfig {
+    pub enabled: bool,
+    /// Clearnet UDP port for MASQUE `CONNECT-UDP` (HTTP/3). `0` = OS-assigned.
+    pub udp_port: u16,
+    /// Optional public IP advertised in `proxy-public-address` for wildcard
+    /// symmetric-NAT binds (e.g. `"203.0.113.10"`).
+    pub advertised_ip: Option<String>,
+    /// Maximum concurrent `CONNECT-UDP` sessions across all paired owners.
+    pub max_sessions: usize,
+    /// Maximum concurrent `CONNECT-UDP` sessions per owner.
+    pub max_sessions_per_owner: usize,
+    /// Per-session throughput cap in bytes/sec (default 5 MiB/s).
+    pub max_bytes_per_sec: u64,
+    /// Reclaim idle `CONNECT-UDP` sessions after this many seconds.
+    pub idle_timeout_secs: u64,
+}
+
+impl Default for QuicRelayConfig {
+    fn default() -> Self {
+        QuicRelayConfig {
+            enabled: false,
+            udp_port: 0,
+            advertised_ip: None,
+            max_sessions: 64,
+            max_sessions_per_owner: 16,
+            max_bytes_per_sec: 5 * 1024 * 1024,
+            idle_timeout_secs: 120,
+        }
+    }
 }
 
 /// `[voice]` — SFU voice hosting (Plan 20). Off by default: enabling it
@@ -63,6 +101,7 @@ impl Default for Config {
             pairing_token_ttl_seconds: 600,
             local_port_range: [17000, 17999],
             voice: VoiceConfig::default(),
+            quic_relay: QuicRelayConfig::default(),
         }
     }
 }
@@ -127,6 +166,38 @@ impl Config {
                 .map(str::to_string)
                 .collect();
         }
+        self.quic_relay.enabled = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_ENABLED",
+            self.quic_relay.enabled,
+        )?;
+        self.quic_relay.udp_port = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_UDP_PORT",
+            self.quic_relay.udp_port,
+        )?;
+        if let Ok(v) = std::env::var("STARLING_RELAY_QUIC_RELAY_ADVERTISED_IP") {
+            let trimmed = v.trim();
+            self.quic_relay.advertised_ip = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+        }
+        self.quic_relay.max_sessions = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_MAX_SESSIONS",
+            self.quic_relay.max_sessions,
+        )?;
+        self.quic_relay.max_sessions_per_owner = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_MAX_SESSIONS_PER_OWNER",
+            self.quic_relay.max_sessions_per_owner,
+        )?;
+        self.quic_relay.max_bytes_per_sec = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_MAX_BYTES_PER_SEC",
+            self.quic_relay.max_bytes_per_sec,
+        )?;
+        self.quic_relay.idle_timeout_secs = env_parse(
+            "STARLING_RELAY_QUIC_RELAY_IDLE_TIMEOUT_SECS",
+            self.quic_relay.idle_timeout_secs,
+        )?;
         Ok(())
     }
 
@@ -170,6 +241,30 @@ impl Config {
                 anyhow::anyhow!(
                     "voice.advertised_addrs entry must be an IP or ip:port, got {addr:?}"
                 )
+            })?;
+        }
+        // QUIC relay (MASQUE) bounds hold even when disabled.
+        if self.quic_relay.max_sessions < 1 {
+            bail!("quic_relay.max_sessions must be >= 1");
+        }
+        if self.quic_relay.max_sessions_per_owner < 1 {
+            bail!("quic_relay.max_sessions_per_owner must be >= 1");
+        }
+        if self.quic_relay.max_bytes_per_sec < 65_536 {
+            bail!(
+                "quic_relay.max_bytes_per_sec must be >= 65536, got {}",
+                self.quic_relay.max_bytes_per_sec
+            );
+        }
+        if self.quic_relay.idle_timeout_secs < 10 {
+            bail!(
+                "quic_relay.idle_timeout_secs must be >= 10, got {}",
+                self.quic_relay.idle_timeout_secs
+            );
+        }
+        if let Some(ip_str) = &self.quic_relay.advertised_ip {
+            ip_str.parse::<std::net::IpAddr>().map_err(|_| {
+                anyhow::anyhow!("quic_relay.advertised_ip must be a valid IP, got {ip_str:?}")
             })?;
         }
         Ok(())
@@ -297,5 +392,28 @@ mod tests {
 
         let err: Result<Config, _> = toml::from_str("[voice]\nudp_prot = 47000\n");
         assert!(err.is_err(), "deny_unknown_fields covers the [voice] table");
+    }
+
+    #[test]
+    fn quic_relay_toml_and_validation() {
+        let cfg: Config = toml::from_str(
+            "[quic_relay]\nenabled = true\nudp_port = 4433\nmax_sessions = 32\nadvertised_ip = \"203.0.113.10\"\n",
+        )
+        .unwrap();
+        assert!(cfg.quic_relay.enabled);
+        assert_eq!(cfg.quic_relay.udp_port, 4433);
+        assert_eq!(cfg.quic_relay.max_sessions, 32);
+        assert!(cfg.validate().is_ok());
+
+        let mut bad = Config::default();
+        bad.quic_relay.max_sessions = 0;
+        assert!(bad.validate().is_err());
+
+        bad = Config::default();
+        bad.quic_relay.advertised_ip = Some("not-an-ip".into());
+        assert!(bad.validate().is_err());
+
+        let unknown: Result<Config, _> = toml::from_str("[quic_relay]\nbogus = 1\n");
+        assert!(unknown.is_err());
     }
 }

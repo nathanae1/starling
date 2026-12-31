@@ -91,6 +91,7 @@ starling-relay-storage = { path = "crates/starling-relay-storage" }
 starling-relay-http = { path = "crates/starling-relay-http" }
 starling-relay-admin = { path = "crates/starling-relay-admin" }
 starling-relay-voice = { path = "crates/starling-relay-voice" }
+starling-relay-quic = { path = "crates/starling-relay-quic" }
 
 [profile.release]
 opt-level = "z"

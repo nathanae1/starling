@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:math';
 import 'dart:typed_data';
@@ -59,6 +60,7 @@ class Libp2pUpgrader {
     required CryptoService crypto,
     required Future<String?> Function() localPubkeyLookup,
     required Future<Uint8List?> Function() localSecretKeyLookup,
+    QuicRelayEndpoint? Function()? localQuicRelayLookup,
     Duration signalingTimeout = const Duration(seconds: 4),
     Duration dialTimeout = const Duration(seconds: 8),
     Duration pingTimeout = const Duration(seconds: 3),
@@ -70,6 +72,7 @@ class Libp2pUpgrader {
        _crypto = crypto,
        _localPubkeyLookup = localPubkeyLookup,
        _localSecretKeyLookup = localSecretKeyLookup,
+       _localQuicRelayLookup = localQuicRelayLookup,
        _signalingTimeout = signalingTimeout,
        _dialTimeout = dialTimeout,
        _pingTimeout = pingTimeout,
@@ -82,6 +85,7 @@ class Libp2pUpgrader {
   final CryptoService _crypto;
   final Future<String?> Function() _localPubkeyLookup;
   final Future<Uint8List?> Function() _localSecretKeyLookup;
+  final QuicRelayEndpoint? Function()? _localQuicRelayLookup;
   final Duration _signalingTimeout;
   final Duration _dialTimeout;
   final Duration _pingTimeout;
@@ -158,7 +162,8 @@ class Libp2pUpgrader {
       // Heuristic: contains the capability literal. False positives are
       // benign (we'd just attempt and fail). The full parse would happen
       // in the connection-resolution path anyway.
-      return raw.contains('libp2p-direct-v1');
+      return raw.contains('quic-direct-v1') ||
+          raw.contains('libp2p-direct-v1');
     } catch (_) {
       return false;
     }
@@ -177,7 +182,7 @@ class Libp2pUpgrader {
         // to look up a reachable transport via the reachability monitor.
         'pubkey': follow.pubkey,
         'endpoints': const [],
-        'capabilities': const ['libp2p-direct-v1'],
+        'capabilities': const ['quic-direct-v1', 'libp2p-direct-v1'],
       });
       final channel = await _signaling.connect(card).timeout(_signalingTimeout);
 
@@ -261,6 +266,7 @@ class Libp2pUpgrader {
 
       final remotePeerId = reply.payload['peer_id'] as String?;
       final remoteAddrsRaw = reply.payload['observed_addrs'];
+      final remoteMasqueAddr = reply.payload['masque_addr'] as String?;
       final agreedPunchAtMs =
           reply.payload['punch_at_unix_ms'] as int? ?? punchAtMs;
 
@@ -268,7 +274,9 @@ class Libp2pUpgrader {
         return _recordFailure(follow.pubkey);
       }
       final remoteAddrs = _asBytesList(remoteAddrsRaw);
-      if (remoteAddrs.isEmpty) {
+      final quicRelay = _extractQuicRelay(follow) ?? _localQuicRelayLookup?.call();
+
+      if (remoteAddrs.isEmpty && (quicRelay == null || remoteMasqueAddr == null)) {
         return _recordFailure(follow.pubkey);
       }
 
@@ -277,9 +285,40 @@ class Libp2pUpgrader {
         await Future.delayed(Duration(milliseconds: delay));
       }
 
-      await _libp2p
-          .dialDirect(remotePeerId, remoteAddrs, timeout: _dialTimeout)
-          .timeout(_dialTimeout);
+      // First try direct QUIC (IPv6 / IPv4). On failure (e.g., dual symmetric
+      // IPv4-only NATs), fall back to blind MASQUE CONNECT-UDP through the
+      // peer's or mutual friend's self-hosted relay.
+      var dialed = false;
+      if (remoteAddrs.isNotEmpty) {
+        try {
+          await _libp2p
+              .dialDirect(remotePeerId, remoteAddrs, timeout: _dialTimeout)
+              .timeout(_dialTimeout);
+          dialed = true;
+        } catch (directErr) {
+          developer.log(
+            'direct QUIC dial failed for ${follow.pubkey}: $directErr',
+            name: 'libp2p_upgrader',
+          );
+        }
+      }
+
+      if (!dialed) {
+        final targetAddr = remoteMasqueAddr;
+        if (quicRelay == null || targetAddr == null || targetAddr.isEmpty) {
+          return _recordFailure(follow.pubkey);
+        }
+        await _libp2p
+            .dialViaMasqueRelay(
+              remotePeerId: remotePeerId,
+              relayAddr: quicRelay.relayAddr,
+              certFingerprint: quicRelay.certFingerprint,
+              bearerToken: quicRelay.bearerToken,
+              targetAddr: targetAddr,
+              timeout: _dialTimeout,
+            )
+            .timeout(_dialTimeout);
+      }
 
       // Round-trip a ping to confirm both directions of the new connection
       // actually work — DCUtR can claim success while one direction
@@ -370,7 +409,21 @@ class Libp2pUpgrader {
       final ourPeerId = _libp2p.localPeerId;
       if (ourPeerId.isEmpty) return;
       final ourAddrs = await _libp2p.observedAddrs();
-      if (ourAddrs.isEmpty) return;
+      // If we have a configured self-hosted MASQUE relay, allocate a wildcard
+      // relay endpoint so peers behind symmetric NAT can reach us even when
+      // direct UDP fails.
+      String? masqueAddr;
+      final localRelay = _localQuicRelayLookup?.call();
+      if (localRelay != null) {
+        masqueAddr = await _libp2p.bindMasqueRelay(
+          relayAddr: localRelay.relayAddr,
+          certFingerprint: localRelay.certFingerprint,
+          bearerToken: localRelay.bearerToken,
+        );
+      }
+      if (ourAddrs.isEmpty && (masqueAddr == null || masqueAddr.isEmpty)) {
+        return;
+      }
 
       final nonce = _asBytes(incoming.payload['nonce']);
       final initiatorPunchAt =
@@ -388,17 +441,21 @@ class Libp2pUpgrader {
       final localSecretKey = await _localSecretKeyLookup();
       if (localSecretKey == null) return;
 
+      final replyPayload = <String, dynamic>{
+        'peer_id': ourPeerId,
+        'observed_addrs': ourAddrs,
+        'nonce': nonce,
+        'punch_at_unix_ms': ourPunchAt,
+      };
+      if (masqueAddr != null && masqueAddr.isNotEmpty) {
+        replyPayload['masque_addr'] = masqueAddr;
+      }
       final reply = SignalingMessage(
         type: SignalingMessageType.libp2pConnect,
         roomId: '',
         senderPubkey: localPubkey,
         timestamp: _clock.nowUnixSeconds(),
-        payload: {
-          'peer_id': ourPeerId,
-          'observed_addrs': ourAddrs,
-          'nonce': nonce,
-          'punch_at_unix_ms': ourPunchAt,
-        },
+        payload: replyPayload,
       );
       final envelope = wrapSignalingMessage(
         crypto: _crypto,
@@ -436,6 +493,20 @@ class Libp2pUpgrader {
         name: 'libp2p_upgrader',
       );
     }
+  }
+
+  QuicRelayEndpoint? _extractQuicRelay(Follow follow) {
+    try {
+      if (follow.connectionCard.isEmpty) return null;
+      final decoded = jsonDecode(follow.connectionCard);
+      if (decoded is! Map) return null;
+      final card = ConnectionCard.fromMap(decoded);
+      for (final ep in card.endpoints) {
+        final parsed = QuicRelayEndpoint.tryParse(ep);
+        if (parsed != null) return parsed;
+      }
+    } catch (_) {}
+    return null;
   }
 
   bool _recordFailure(String pubkey) {

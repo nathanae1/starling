@@ -24,5 +24,9 @@ fn main() {
     println!("cargo:rerun-if-changed=src/p2p/mod.rs");
     println!("cargo:rerun-if-changed=src/p2p/inner.rs");
     println!("cargo:rerun-if-changed=src/p2p/interfaces.rs");
+    println!("cargo:rerun-if-changed=src/p2p/masque.rs");
+    println!("cargo:rerun-if-changed=src/p2p/multiaddr.rs");
+    println!("cargo:rerun-if-changed=src/p2p/peer_id.rs");
+    println!("cargo:rerun-if-changed=src/p2p/tls.rs");
     println!("cargo:rerun-if-changed=cbindgen.toml");
 }
