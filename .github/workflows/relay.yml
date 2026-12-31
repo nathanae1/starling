@@ -6,10 +6,10 @@ name: relay
 on:
   push:
     branches: [main]
-    paths: ["relay/**", "app/starling/native/starling_bridge/**", ".github/workflows/relay.yml"]
+    paths: ["relay/**", "app/starling/native/starling_bridge/**", ".github/workflows/relay.yml", ".dockerignore"]
     tags: ["relay-v*"]
   pull_request:
-    paths: ["relay/**", ".github/workflows/relay.yml"]
+    paths: ["relay/**", ".github/workflows/relay.yml", ".dockerignore"]
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,6 +30,7 @@ jobs:
         run: cargo test --workspace
 
   build-binaries:
+    needs: test
     if: startsWith(github.ref, 'refs/tags/relay-v')
     runs-on: ubuntu-latest
     strategy:
@@ -61,6 +62,7 @@ jobs:
           path: starling-relay-${{ matrix.arch }}
 
   docker:
+    needs: test
     if: startsWith(github.ref, 'refs/tags/relay-v')
     runs-on: ubuntu-latest
     permissions:
